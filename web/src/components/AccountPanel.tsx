@@ -258,6 +258,33 @@ export function AccountPanel({
     }
   }
 
+  async function resetPassword() {
+    if (!supabase) {
+      setError('Password recovery is available only when Supabase authentication is configured.')
+      return
+    }
+    if (!email.trim()) {
+      setError('Enter your email address before requesting password recovery.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: window.location.origin,
+      })
+      if (error) throw error
+      setNotice('Password recovery email sent. Check your inbox.')
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Could not request password recovery.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function syncDecks() {
     setSyncing(true)
     setError('')
@@ -404,6 +431,16 @@ export function AccountPanel({
           >
             {registering ? 'Already have an account? Sign in.' : 'New here? Create an account.'}
           </button>
+          {supabase && !registering && email.trim() && (
+            <button
+              type="button"
+              className="text-button account-mode-toggle"
+              disabled={busy}
+              onClick={() => void resetPassword()}
+            >
+              Forgot your password?
+            </button>
+          )}
         </>
       )}
       <section className="leaderboard-section" aria-labelledby="leaderboard-heading">
