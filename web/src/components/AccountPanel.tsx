@@ -24,6 +24,12 @@ interface TournamentEntry {
   startsAt: string | null
 }
 
+interface FriendRequest {
+  requesterId: string
+  addresseeId: string
+  status: 'pending' | 'accepted' | 'blocked'
+}
+
 interface AccountPanelProps {
   account: AccountInfo | null
   localDeckCount: number
@@ -85,6 +91,10 @@ export function AccountPanel({
   const [tournaments, setTournaments] = useState<TournamentEntry[]>([])
   const [tournamentLoading, setTournamentLoading] = useState(true)
   const [tournamentError, setTournamentError] = useState('')
+  const [friendName, setFriendName] = useState('')
+  const [friends, setFriends] = useState<FriendRequest[]>([])
+  const [friendLoading, setFriendLoading] = useState(true)
+  const [friendError, setFriendError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -204,6 +214,50 @@ export function AccountPanel({
       active = false
     }
   }, [])
+
+  useEffect(() => {
+    let active = true
+    async function loadFriends() {
+      if (!supabase) {
+        if (active) setFriendLoading(false)
+        return
+      }
+      try {
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+        if (sessionError) throw sessionError
+        const session = sessionData.session
+        if (!session) {
+          if (active) setFriends([])
+          return
+        }
+        const { data, error } = await supabase
+          .from('friends')
+          .select('requester_id, addressee_id, status')
+          .or(`requester_id.eq.${session.user.id},addressee_id.eq.${session.user.id}`)
+          .limit(50)
+        if (error) throw error
+        if (active) {
+          setFriends((data ?? []).map((row) => ({
+            requesterId: row.requester_id,
+            addresseeId: row.addressee_id,
+            status: row.status,
+          })))
+        }
+      } catch (requestError) {
+        if (active) {
+          setFriendError(requestError instanceof Error
+            ? requestError.message
+            : 'Could not load friends.')
+        }
+      } finally {
+        if (active) setFriendLoading(false)
+      }
+    }
+    void loadFriends()
+    return () => {
+      active = false
+    }
+  }, [account])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -361,6 +415,51 @@ export function AccountPanel({
       setError(requestError instanceof Error
         ? requestError.message
         : 'Could not join the tournament.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function sendFriendRequest() {
+    if (!supabase) {
+      setError('Friend invitations require Supabase authentication.')
+      return
+    }
+    const name = friendName.trim()
+    if (!name) {
+      setError('Enter a duelist username.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+      if (sessionError) throw sessionError
+      const session = sessionData.session
+      if (!session) throw new Error('Sign in before inviting a friend.')
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('id')
+        .ilike('username', name)
+        .maybeSingle()
+      if (profileError) throw profileError
+      if (!profile) throw new Error('No duelist has that username.')
+      if (profile.id === session.user.id) throw new Error('You cannot add yourself.')
+      const { error } = await supabase
+        .from('friends')
+        .insert({
+          requester_id: session.user.id,
+          addressee_id: profile.id,
+          status: 'pending',
+        })
+      if (error) throw error
+      setFriendName('')
+      setNotice('Friend invitation sent.')
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Could not send the friend invitation.')
     } finally {
       setBusy(false)
     }
@@ -574,6 +673,52 @@ export function AccountPanel({
               </li>
             ))}
           </ol>
+        )}
+      </section>
+      <section className="leaderboard-section" aria-labelledby="friends-heading">
+        <h2 id="friends-heading">Friends</h2>
+        {friendLoading ? (
+          <p role="status">Loading friends…</p>
+        ) : friendError ? (
+          <p className="online-error" role="alert">{friendError}</p>
+        ) : !supabase ? (
+          <p className="account-note">Friend invitations require Supabase authentication.</p>
+        ) : (
+          <>
+            {account && (
+              <div className="account-form">
+                <label htmlFor="friend-username">Invite by username</label>
+                <input
+                  id="friend-username"
+                  maxLength={24}
+                  value={friendName}
+                  onChange={(event) => setFriendName(event.target.value)}
+                  placeholder="Duelist username"
+                />
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={busy || !friendName.trim()}
+                  onClick={() => void sendFriendRequest()}
+                >
+                  Send invitation
+                </button>
+              </div>
+            )}
+            {friends.length === 0 ? (
+              <p className="account-note">No friend invitations or connections.</p>
+            ) : (
+              <ol className="leaderboard-list">
+                {friends.map((friend) => (
+                  <li key={`${friend.requesterId}:${friend.addresseeId}`}>
+                    <span className="leaderboard-rank">{friend.status.toUpperCase()}</span>
+                    <strong>{friend.requesterId === account?.id ? friend.addresseeId : friend.requesterId}</strong>
+                    <span />
+                  </li>
+                ))}
+              </ol>
+            )}
+          </>
         )}
       </section>
       {error && <p className="online-error" role="alert">{error}</p>}
