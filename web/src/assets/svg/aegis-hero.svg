@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 810" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Futuristic Aegis dueling arena">
+  <defs>
+    <radialGradient id="aegis-hero-sky" cx=".5" cy=".42" r=".65">
+      <stop stop-color="#220a42"/>
+      <stop offset=".45" stop-color="#0c0b1e"/>
+      <stop offset="1" stop-color="#05050a"/>
+    </radialGradient>
+    <linearGradient id="aegis-hero-floor" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#00f0ff" stop-opacity="0"/>
+      <stop offset=".3" stop-color="#9d00ff" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#00f0ff" stop-opacity=".75"/>
+    </linearGradient>
+  </defs>
+  <rect width="1440" height="810" fill="url(#aegis-hero-sky)"/>
+  <circle cx="320" cy="260" r="220" fill="#00f0ff" opacity=".07"/>
+  <circle cx="1120" cy="260" r="220" fill="#9d00ff" opacity=".09"/>
+  <g stroke="url(#aegis-hero-floor)" stroke-width="1.2" opacity=".7">
+    <path d="M720 450L-200 810M720 450L120 810M720 450L420 810M720 450L720 810M720 450L1020 810M720 450L1320 810M720 450L1640 810"/>
+    <path d="M0 485H1440M0 530H1440M0 590H1440M0 670H1440M0 765H1440"/>
+  </g>
+  <g transform="translate(720 610) scale(1 .36)" fill="none">
+    <circle r="380" stroke="#9d00ff" stroke-width="3" stroke-dasharray="30 15" opacity=".7"/>
+    <circle r="310" stroke="#00f0ff" stroke-width="2" stroke-dasharray="10 10" opacity=".8"/>
+    <polygon points="0,-290 251,145 -251,145" stroke="#ffd700" stroke-width="2.5" opacity=".55"/>
+    <polygon points="0,290 251,-145 -251,-145" stroke="#ffd700" stroke-width="2.5" opacity=".55"/>
+  </g>
+  <g transform="translate(260 630)" fill="#070b19" stroke="#00f0ff" stroke-width="2.5">
+    <ellipse rx="115" ry="34"/>
+  </g>
+  <g transform="translate(1180 630)" fill="#12071d" stroke="#9d00ff" stroke-width="2.5">
+    <ellipse rx="115" ry="34"/>
+  </g>
+</svg>

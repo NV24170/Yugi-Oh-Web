@@ -1,0 +1,436 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { getSupabaseApiBaseUrl, supabase } from '../domain/supabase.ts'
+
+export interface AccountInfo {
+  id: string
+  username: string
+  createdAt: number
+}
+
+interface LeaderboardEntry {
+  rank: number
+  username: string
+  matches: number
+  wins: number
+  losses: number
+  draws: number
+}
+
+interface AccountPanelProps {
+  account: AccountInfo | null
+  localDeckCount: number
+  localMatchCount: number
+  localReplayCount: number
+  onAccountChange: (account: AccountInfo | null) => void
+  onSyncDecks: () => Promise<number>
+  onSyncMatches: () => Promise<number>
+  onSyncReplays: () => Promise<number>
+}
+
+function isAccount(value: unknown): value is AccountInfo {
+  if (!value || typeof value !== 'object') return false
+  const account = value as Record<string, unknown>
+  return typeof account.id === 'string' &&
+    typeof account.username === 'string' &&
+    typeof account.createdAt === 'number' &&
+    Number.isFinite(account.createdAt)
+}
+
+function isLeaderboardEntry(value: unknown): value is LeaderboardEntry {
+  if (!value || typeof value !== 'object') return false
+  const entry = value as Record<string, unknown>
+  return typeof entry.rank === 'number' &&
+    Number.isSafeInteger(entry.rank) &&
+    entry.rank > 0 &&
+    typeof entry.username === 'string' &&
+    ['matches', 'wins', 'losses', 'draws'].every((key) =>
+      typeof entry[key] === 'number' &&
+      Number.isSafeInteger(entry[key]) &&
+      entry[key] >= 0,
+    )
+}
+
+export function AccountPanel({
+  account,
+  localDeckCount,
+  localMatchCount,
+  localReplayCount,
+  onAccountChange,
+  onSyncDecks,
+  onSyncMatches,
+  onSyncReplays,
+}: AccountPanelProps) {
+  const [registering, setRegistering] = useState(false)
+  const [username, setUsername] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [checking, setChecking] = useState(true)
+  const [syncing, setSyncing] = useState(false)
+  const [syncingMatches, setSyncingMatches] = useState(false)
+  const [syncingReplays, setSyncingReplays] = useState(false)
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
+  const [leaderboardLoading, setLeaderboardLoading] = useState(true)
+  const [leaderboardError, setLeaderboardError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    async function restoreSession() {
+      try {
+        if (supabase) {
+          const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+          if (sessionError) throw sessionError
+          if (!sessionData.session) {
+            if (active) onAccountChange(null)
+            return
+          }
+          const user = sessionData.session.user
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('username, created_at')
+            .eq('id', user.id)
+            .maybeSingle()
+          if (active) onAccountChange({
+            id: user.id,
+            username: profile?.username ?? user.user_metadata.username ?? user.email?.split('@')[0] ?? 'Duelist',
+            createdAt: new Date(profile?.created_at ?? user.created_at).getTime(),
+          })
+          return
+        }
+        const apiBaseUrl = getSupabaseApiBaseUrl()
+        const response = await fetch(`${apiBaseUrl}/api/account/me`, { credentials: 'same-origin' })
+        if (response.status === 401) {
+          if (active) onAccountChange(null)
+          return
+        }
+        const result: unknown = await response.json()
+        if (!response.ok || !result || typeof result !== 'object' ||
+          !('account' in result) || !isAccount(result.account)) {
+          throw new Error('Could not restore the account session.')
+        }
+        if (active) onAccountChange(result.account)
+      } catch (requestError) {
+        if (active) setError(requestError instanceof Error
+          ? requestError.message
+          : 'Could not restore the account session.')
+      } finally {
+        if (active) setChecking(false)
+      }
+    }
+    void restoreSession()
+    return () => {
+      active = false
+    }
+  }, [onAccountChange])
+
+  useEffect(() => {
+    let active = true
+    async function loadLeaderboard() {
+      try {
+        const apiBaseUrl = getSupabaseApiBaseUrl()
+        const response = await fetch(`${apiBaseUrl}/api/leaderboard`, { credentials: 'same-origin' })
+        const result: unknown = await response.json()
+        if (!response.ok || !result || typeof result !== 'object' ||
+          !('entries' in result) || !Array.isArray(result.entries) ||
+          !result.entries.every(isLeaderboardEntry)) {
+          throw new Error('Could not load the online leaderboard.')
+        }
+        if (active) setLeaderboard(result.entries)
+      } catch (requestError) {
+        if (active) {
+          setLeaderboardError(requestError instanceof Error
+            ? requestError.message
+            : 'Could not load the online leaderboard.')
+        }
+      } finally {
+        if (active) setLeaderboardLoading(false)
+      }
+    }
+    void loadLeaderboard()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      if (supabase) {
+        if (registering) {
+          const { data, error } = await supabase.auth.signUp({
+            email,
+            password,
+            options: { data: { username } },
+          })
+          if (error) throw error
+          if (!data.user) throw new Error('The server could not create the account.')
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('username, created_at')
+            .eq('id', data.user.id)
+            .maybeSingle()
+          onAccountChange({
+            id: data.user.id,
+            username: profile?.username ?? username,
+            createdAt: new Date(profile?.created_at ?? data.user.created_at).getTime(),
+          })
+          setPassword('')
+          setNotice('Your account has been created.')
+          return
+        }
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        })
+        if (error) throw error
+        if (!data.user) throw new Error('The server could not restore the account.')
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('username, created_at')
+          .eq('id', data.user.id)
+          .maybeSingle()
+        onAccountChange({
+          id: data.user.id,
+          username: profile?.username ?? username,
+          createdAt: new Date(profile?.created_at ?? data.user.created_at).getTime(),
+        })
+        setPassword('')
+        setNotice('You are signed in.')
+        return
+      }
+      const apiBaseUrl = getSupabaseApiBaseUrl()
+      const response = await fetch(`${apiBaseUrl}/api/account/${registering ? 'register' : 'login'}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      })
+      const result: unknown = await response.json()
+      if (!response.ok) {
+        const message = result && typeof result === 'object' &&
+          'message' in result && typeof result.message === 'string'
+          ? result.message
+          : 'Account sign-in failed.'
+        throw new Error(message)
+      }
+      if (!result || typeof result !== 'object' || !('account' in result) || !isAccount(result.account)) {
+        throw new Error('The server returned an invalid account response.')
+      }
+      onAccountChange(result.account)
+      setPassword('')
+      setNotice(registering ? 'Your account has been created.' : 'You are signed in.')
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Account sign-in failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function signOut() {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      if (supabase) {
+        const { error } = await supabase.auth.signOut()
+        if (error) throw error
+        onAccountChange(null)
+        setNotice('You have signed out.')
+        return
+      }
+      const apiBaseUrl = getSupabaseApiBaseUrl()
+      const response = await fetch(`${apiBaseUrl}/api/account/logout`, {
+        method: 'POST',
+        credentials: 'same-origin',
+      })
+      if (!response.ok) throw new Error(`Sign-out failed (${response.status}).`)
+      onAccountChange(null)
+      setNotice('You have signed out.')
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Sign-out failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function syncDecks() {
+    setSyncing(true)
+    setError('')
+    setNotice('')
+    try {
+      const count = await onSyncDecks()
+      setNotice(`${count} deck${count === 1 ? '' : 's'} synchronized with this account.`)
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Deck synchronization failed.')
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  async function syncMatches() {
+    setSyncingMatches(true)
+    setError('')
+    setNotice('')
+    try {
+      const count = await onSyncMatches()
+      setNotice(`${count} match result${count === 1 ? '' : 's'} synchronized with this account.`)
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Match history synchronization failed.')
+    } finally {
+      setSyncingMatches(false)
+    }
+  }
+
+  async function syncReplays() {
+    setSyncingReplays(true)
+    setError('')
+    setNotice('')
+    try {
+      const count = await onSyncReplays()
+      setNotice(`${count} duel replay${count === 1 ? '' : 's'} synchronized with this account.`)
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Replay synchronization failed.')
+    } finally {
+      setSyncingReplays(false)
+    }
+  }
+
+  return (
+    <section className="account-page panel">
+      <p className="eyebrow">PLAYER PROFILE</p>
+      {checking && !account ? (
+        <p role="status">Checking your account session…</p>
+      ) : account ? (
+        <div className="account-summary">
+          <h1>Welcome, {account.username}</h1>
+          <p>Account created {new Date(account.createdAt).toLocaleDateString()}.</p>
+          <p className="account-note">Choose when to synchronize decks, match history, and saved replays.</p>
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={busy || syncing || syncingMatches || syncingReplays}
+            onClick={() => void syncDecks()}
+          >
+            {syncing ? 'Synchronizing…' : `Sync ${localDeckCount} deck${localDeckCount === 1 ? '' : 's'}`}
+          </button>
+          <button
+            type="button"
+            className="button button-quiet"
+            disabled={busy || syncing || syncingMatches || syncingReplays}
+            onClick={() => void syncMatches()}
+          >
+            {syncingMatches ? 'Synchronizing…' : `Sync ${localMatchCount} match result${localMatchCount === 1 ? '' : 's'}`}
+          </button>
+          <button
+            type="button"
+            className="button button-quiet"
+            disabled={busy || syncing || syncingMatches || syncingReplays}
+            onClick={() => void syncReplays()}
+          >
+            {syncingReplays ? 'Synchronizing…' : `Sync ${localReplayCount} replay${localReplayCount === 1 ? '' : 's'}`}
+          </button>
+          <button
+            type="button"
+            className="button button-quiet"
+            disabled={busy || syncing || syncingMatches || syncingReplays}
+            onClick={signOut}
+          >
+            {busy ? 'Signing out…' : 'Sign out'}
+          </button>
+        </div>
+      ) : (
+        <>
+          <h1>{registering ? 'Create your account' : 'Sign in'}</h1>
+          <p className="account-note">Use a unique username and a password of at least 12 characters. Accounts are stored by this game server.</p>
+          <form className="account-form" onSubmit={(event) => void submit(event)}>
+            {supabase && (
+              <>
+                <label htmlFor="account-email">Email</label>
+                <input
+                  id="account-email"
+                  type="email"
+                  autoComplete="email"
+                  maxLength={254}
+                  required
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+              </>
+            )}
+            {(!supabase || registering) && (
+              <>
+                <label htmlFor="account-username">Username</label>
+                <input
+                  id="account-username"
+                  autoComplete="username"
+                  minLength={3}
+                  maxLength={24}
+                  pattern="[A-Za-z0-9_]{3,24}"
+                  required
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                />
+              </>
+            )}
+            <label htmlFor="account-password">Password</label>
+            <input
+              id="account-password"
+              type="password"
+              autoComplete={registering ? 'new-password' : 'current-password'}
+              minLength={registering ? 12 : undefined}
+              maxLength={128}
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <button type="submit" className="button button-primary" disabled={busy}>
+              {busy ? 'Please wait…' : registering ? 'Create account' : 'Sign in'}
+            </button>
+          </form>
+          <button
+            type="button"
+            className="text-button account-mode-toggle"
+            disabled={busy}
+            onClick={() => {
+              setRegistering((current) => !current)
+              setError('')
+              setNotice('')
+            }}
+          >
+            {registering ? 'Already have an account? Sign in.' : 'New here? Create an account.'}
+          </button>
+        </>
+      )}
+      <section className="leaderboard-section" aria-labelledby="leaderboard-heading">
+        <h2 id="leaderboard-heading">Casual online standings</h2>
+        <p className="account-note">
+          Results include server-recorded online duels only. This is not ranked matchmaking.
+        </p>
+        {leaderboardLoading ? (
+          <p role="status">Loading standings…</p>
+        ) : leaderboardError ? (
+          <p className="online-error" role="alert">{leaderboardError}</p>
+        ) : leaderboard.length === 0 ? (
+          <p className="account-note">No completed online duels have been recorded yet.</p>
+        ) : (
+          <ol className="leaderboard-list">
+            {leaderboard.map((entry) => (
+              <li key={entry.username}>
+                <span className="leaderboard-rank">{entry.rank}</span>
+                <strong>{entry.username}</strong>
+                <span>{entry.wins}W - {entry.losses}L - {entry.draws}D</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+      {error && <p className="online-error" role="alert">{error}</p>}
+      {notice && <p className="account-notice" role="status">{notice}</p>}
+    </section>
+  )
+}

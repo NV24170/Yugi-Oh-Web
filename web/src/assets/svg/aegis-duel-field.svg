@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" role="img" aria-label="Aegis holographic duel field">
+  <defs>
+    <radialGradient id="aegis-field-bg" cx=".5" cy=".5" r=".7">
+      <stop stop-color="#14112b"/>
+      <stop offset=".65" stop-color="#090914"/>
+      <stop offset="1" stop-color="#040408"/>
+    </radialGradient>
+    <linearGradient id="aegis-field-gold" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ffd700"/>
+      <stop offset=".5" stop-color="#b8860b"/>
+      <stop offset="1" stop-color="#ffd700"/>
+    </linearGradient>
+    <g id="aegis-zone-player">
+      <rect width="96" height="126" rx="6" fill="#00f0ff" fill-opacity=".04" stroke="#00f0ff" stroke-width="1.5"/>
+      <path d="M0 14V0H14M82 0H96V14M96 112V126H82M14 126H0V112" fill="none" stroke="#ffd700" stroke-width="2"/>
+    </g>
+    <g id="aegis-zone-opponent">
+      <rect width="96" height="126" rx="6" fill="#9d00ff" fill-opacity=".05" stroke="#9d00ff" stroke-width="1.5"/>
+      <path d="M0 14V0H14M82 0H96V14M96 112V126H82M14 126H0V112" fill="none" stroke="#ffd700" stroke-width="2"/>
+    </g>
+  </defs>
+  <rect width="1200" height="760" rx="16" fill="url(#aegis-field-bg)" stroke="url(#aegis-field-gold)" stroke-width="3"/>
+  <g transform="translate(600 380)" opacity=".22" fill="none">
+    <circle r="155" stroke="#ffd700" stroke-width="2"/>
+    <circle r="135" stroke="#00f0ff" stroke-width="1" stroke-dasharray="8 6"/>
+    <polygon points="0,-135 117,67 -117,67" stroke="#9d00ff" stroke-width="2"/>
+    <polygon points="0,135 117,-67 -117,-67" stroke="#00f0ff" stroke-width="2"/>
+  </g>
+  <g opacity=".28">
+    <use href="#aegis-zone-opponent" x="312" y="26"/><use href="#aegis-zone-opponent" x="432" y="26"/><use href="#aegis-zone-opponent" x="552" y="26"/><use href="#aegis-zone-opponent" x="672" y="26"/><use href="#aegis-zone-opponent" x="792" y="26"/>
+    <use href="#aegis-zone-opponent" x="312" y="170"/><use href="#aegis-zone-opponent" x="432" y="170"/><use href="#aegis-zone-opponent" x="552" y="170"/><use href="#aegis-zone-opponent" x="672" y="170"/><use href="#aegis-zone-opponent" x="792" y="170"/>
+    <use href="#aegis-zone-player" x="312" y="464"/><use href="#aegis-zone-player" x="432" y="464"/><use href="#aegis-zone-player" x="552" y="464"/><use href="#aegis-zone-player" x="672" y="464"/><use href="#aegis-zone-player" x="792" y="464"/>
+    <use href="#aegis-zone-player" x="312" y="608"/><use href="#aegis-zone-player" x="432" y="608"/><use href="#aegis-zone-player" x="552" y="608"/><use href="#aegis-zone-player" x="672" y="608"/><use href="#aegis-zone-player" x="792" y="608"/>
+  </g>
+</svg>

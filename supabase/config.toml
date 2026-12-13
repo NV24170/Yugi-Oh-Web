@@ -1,0 +1,18 @@
+project_id = "aegis-arena"
+
+[api]
+enabled = true
+schemas = ["public"]
+extra_search_path = ["public"]
+max_rows = 1000
+
+[db]
+major_version = 15
+
+[auth]
+enabled = true
+site_url = "https://example.vercel.app"
+additional_redirect_urls = ["http://localhost:5173"]
+
+[realtime]
+enabled = true

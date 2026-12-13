@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Summoning loader">
+  <defs>
+    <radialGradient id="aegis-loader-core" cx=".5" cy=".5" r=".5">
+      <stop stop-color="#fff"/>
+      <stop offset=".35" stop-color="#00f0ff"/>
+      <stop offset=".75" stop-color="#9d00ff"/>
+      <stop offset="1" stop-color="#9d00ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(100 100)">
+    <circle r="88" fill="none" stroke="#00f0ff" stroke-width="2" stroke-dasharray="18 8 4 8"/>
+    <circle r="80" fill="none" stroke="#ffd700" stroke-width="1" stroke-dasharray="3 9"/>
+    <polygon points="0,-68 59,34 -59,34" fill="none" stroke="#9d00ff" stroke-width="2"/>
+    <polygon points="0,68 59,-34 -59,-34" fill="none" stroke="#ffd700" stroke-width="1.75"/>
+    <circle r="40" fill="none" stroke="#00f0ff" stroke-width="2.5" stroke-dasharray="25 18"/>
+    <circle r="24" fill="url(#aegis-loader-core)">
+      <animate attributeName="r" values="16;26;16" dur="1.8s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+</svg>

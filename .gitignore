@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+!web/.env.example
+web/.env
+web/.env.*
+!web/.env.example
+web/data/
+node_modules/
+web/node_modules/
+web/dist/
+.DS_Store
