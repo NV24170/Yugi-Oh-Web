@@ -16,6 +16,14 @@ interface LeaderboardEntry {
   draws: number
 }
 
+interface TournamentEntry {
+  id: string
+  name: string
+  format: string
+  status: string
+  startsAt: string | null
+}
+
 interface AccountPanelProps {
   account: AccountInfo | null
   localDeckCount: number
@@ -74,6 +82,9 @@ export function AccountPanel({
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
   const [leaderboardLoading, setLeaderboardLoading] = useState(true)
   const [leaderboardError, setLeaderboardError] = useState('')
+  const [tournaments, setTournaments] = useState<TournamentEntry[]>([])
+  const [tournamentLoading, setTournamentLoading] = useState(true)
+  const [tournamentError, setTournamentError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -149,6 +160,46 @@ export function AccountPanel({
       }
     }
     void loadLeaderboard()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    async function loadTournaments() {
+      if (!supabase) {
+        if (active) setTournamentLoading(false)
+        return
+      }
+      try {
+        const { data, error } = await supabase
+          .from('tournaments')
+          .select('id, name, format, status, starts_at')
+          .in('status', ['open', 'active'])
+          .order('starts_at', { ascending: true })
+          .limit(20)
+        if (error) throw error
+        if (active) {
+          setTournaments((data ?? []).map((row) => ({
+            id: row.id,
+            name: row.name,
+            format: row.format,
+            status: row.status,
+            startsAt: row.starts_at,
+          })))
+        }
+      } catch (requestError) {
+        if (active) {
+          setTournamentError(requestError instanceof Error
+            ? requestError.message
+            : 'Could not load tournaments.')
+        }
+      } finally {
+        if (active) setTournamentLoading(false)
+      }
+    }
+    void loadTournaments()
     return () => {
       active = false
     }
@@ -280,6 +331,36 @@ export function AccountPanel({
       setError(requestError instanceof Error
         ? requestError.message
         : 'Could not request password recovery.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function joinTournament(tournamentId: string) {
+    if (!supabase) {
+      setError('Tournament registration requires Supabase authentication.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+      if (sessionError) throw sessionError
+      const session = sessionData.session
+      if (!session) throw new Error('Sign in before joining a tournament.')
+      const { error } = await supabase
+        .from('tournament_entries')
+        .insert({
+          tournament_id: tournamentId,
+          player_id: session.user.id,
+        })
+      if (error) throw error
+      setNotice('You have joined the tournament.')
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Could not join the tournament.')
     } finally {
       setBusy(false)
     }
@@ -461,6 +542,35 @@ export function AccountPanel({
                 <span className="leaderboard-rank">{entry.rank}</span>
                 <strong>{entry.username}</strong>
                 <span>{entry.wins}W - {entry.losses}L - {entry.draws}D</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+      <section className="leaderboard-section" aria-labelledby="tournaments-heading">
+        <h2 id="tournaments-heading">Tournaments</h2>
+        {tournamentLoading ? (
+          <p role="status">Loading tournaments…</p>
+        ) : tournamentError ? (
+          <p className="online-error" role="alert">{tournamentError}</p>
+        ) : !supabase ? (
+          <p className="account-note">Tournament registration becomes available with Supabase configured.</p>
+        ) : tournaments.length === 0 ? (
+          <p className="account-note">No open tournaments are scheduled.</p>
+        ) : (
+          <ol className="leaderboard-list">
+            {tournaments.map((tournament) => (
+              <li key={tournament.id}>
+                <span className="leaderboard-rank">{tournament.status === 'active' ? 'LIVE' : 'OPEN'}</span>
+                <strong>{tournament.name}</strong>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy || !account}
+                  onClick={() => void joinTournament(tournament.id)}
+                >
+                  Join
+                </button>
               </li>
             ))}
           </ol>
