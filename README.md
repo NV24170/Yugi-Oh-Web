@@ -199,6 +199,9 @@ Required credentials are not included in the repository:
 4. Add GitHub Actions secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID`,
    `VERCEL_PROJECT_ID`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
    `API_BASE_URL`, `MULTIPLAYER_WS_URL`, and `RENDER_DEPLOY_HOOK_URL`.
+   For migration and post-deployment verification, also add
+   `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`,
+   `SUPABASE_DATABASE_PASSWORD`, and `DEPLOYMENT_FRONTEND_URL`.
 5. Configure Supabase Auth site URLs and allowed redirect URLs to the Vercel domain.
 
 Free Render web services may sleep while inactive. WebSockets and matchmaking

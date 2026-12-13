@@ -34,6 +34,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Reject committed secret-like values
+        run: |
+          if rg -n "sb_secret_|sbp_[A-Za-z0-9]|SUPABASE_SECRET_KEY=[^y].*" \
+            --glob '!**/package-lock.json' --glob '!**/.git/**' .; then
+            echo "Possible secret-like value found in tracked source."
+            exit 1
+          fi
+      - name: Apply Supabase migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_DATABASE_PASSWORD: ${{ secrets.SUPABASE_DATABASE_PASSWORD }}
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_PROJECT_REF" ]; then
+            echo "Supabase migration credentials are not configured; skipping migrations."
+            exit 0
+          fi
+          npx supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DATABASE_PASSWORD"
+          npx supabase db push
       - name: Deploy frontend to Vercel
         working-directory: web
         env:
@@ -62,3 +81,23 @@ jobs:
             exit 0
           fi
           curl --fail --silent --show-error -X POST "$RENDER_DEPLOY_HOOK_URL"
+      - name: Verify deployed multiplayer health
+        env:
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+        run: |
+          if [ -z "$API_BASE_URL" ]; then
+            echo "API_BASE_URL is not configured; skipping public health verification."
+            exit 0
+          fi
+          curl --fail --silent --show-error --retry 8 --retry-delay 5 \
+            "$API_BASE_URL/healthz"
+      - name: Verify deployed frontend
+        env:
+          DEPLOYMENT_FRONTEND_URL: ${{ secrets.DEPLOYMENT_FRONTEND_URL }}
+        run: |
+          if [ -z "$DEPLOYMENT_FRONTEND_URL" ]; then
+            echo "DEPLOYMENT_FRONTEND_URL is not configured; skipping public page verification."
+            exit 0
+          fi
+          curl --fail --silent --show-error --retry 3 --retry-delay 3 \
+            "$DEPLOYMENT_FRONTEND_URL/" >/dev/null
