@@ -4,6 +4,7 @@ import type { MatchRecord } from '../src/domain/matches.ts'
 export interface SupabaseIdentity {
   id: string
   username: string
+  rating: number
 }
 
 export class SupabaseIntegration {
@@ -37,9 +38,15 @@ export class SupabaseIntegration {
       .eq('id', user.id)
       .maybeSingle()
     if (profile?.username) username = profile.username
+    const { data: ranking } = await this.client
+      .from('rankings')
+      .select('rating')
+      .eq('player_id', user.id)
+      .maybeSingle()
     return {
       id: user.id,
       username: username || `Duelist_${user.id.replaceAll('-', '').slice(0, 8)}`,
+      rating: typeof ranking?.rating === 'number' ? ranking.rating : 1000,
     }
   }
 

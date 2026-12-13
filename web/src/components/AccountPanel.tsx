@@ -409,7 +409,7 @@ export function AccountPanel({
       <section className="leaderboard-section" aria-labelledby="leaderboard-heading">
         <h2 id="leaderboard-heading">Casual online standings</h2>
         <p className="account-note">
-          Results include server-recorded online duels only. This is not ranked matchmaking.
+          Results include server-recorded online duels only. Wins and losses update ratings.
         </p>
         {leaderboardLoading ? (
           <p role="status">Loading standings…</p>

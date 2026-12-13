@@ -720,8 +720,8 @@ function App() {
                 <p>
                   This first milestone is an offline-capable deck editor and a constrained
                   Normal Monster duel mode with private server-hosted rooms. Card effects
-                  and ranked matchmaking remain unsupported. Accounts support optional
-                  deck and solo-history sync, automatic online results, and casual standings.
+                  remain unsupported. Accounts support deck/history sync, automatic
+                  verified online results, casual standings, and ranked matchmaking.
                 </p>
               </div>
               <div className="roadmap-list">
@@ -730,7 +730,8 @@ function App() {
                 <span><i /> Full effect engine integration</span>
                 <span><i className="roadmap-done" /> Private online rooms & reconnection</span>
                 <span><i className="roadmap-done" /> Accounts & casual online standings</span>
-                <span><i /> Full effect engine & ranked play</span>
+                <span><i /> Full effect engine integration</span>
+                <span><i className="roadmap-done" /> Ranked matchmaking queue</span>
               </div>
             </section>
           </section>

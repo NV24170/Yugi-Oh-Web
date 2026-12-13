@@ -28,6 +28,7 @@ import type { MatchRecord } from '../src/domain/matches.ts'
 interface PlayerIdentity {
   id: string
   username: string
+  rating?: number
 }
 
 interface Seat {
@@ -53,6 +54,9 @@ interface Room {
 
 interface QueueEntry {
   deck: Deck
+  mode: 'casual' | 'ranked'
+  rating: number
+  queuedAt: number
   timeout: NodeJS.Timeout
 }
 
@@ -238,7 +242,11 @@ export class OnlineRooms {
           await this.joinRoom(socket, message.payload.code, message.payload.deck)
           break
         case 'matchmaking:join':
-          await this.joinMatchmaking(socket, message.payload.deck)
+          await this.joinMatchmaking(
+            socket,
+            message.payload.deck,
+            message.payload.mode === 'ranked' ? 'ranked' : 'casual',
+          )
           break
         case 'matchmaking:cancel':
           this.cancelMatchmaking(socket)
@@ -387,7 +395,11 @@ export class OnlineRooms {
     this.broadcastState(room)
   }
 
-  private async joinMatchmaking(socket: WebSocket, deckValue: unknown): Promise<void> {
+  private async joinMatchmaking(
+    socket: WebSocket,
+    deckValue: unknown,
+    mode: 'casual' | 'ranked',
+  ): Promise<void> {
     if (this.isSocketOccupied(socket) || this.matchmakingQueue.has(socket)) {
       throw new Error('This connection is already in a room or matchmaking queue.')
     }
@@ -400,8 +412,19 @@ export class OnlineRooms {
       throw new Error('The private room service is full. Try again later.')
     }
 
+    const identity = this.identities.get(socket) ?? null
+    if (mode === 'ranked' && !identity) {
+      throw new Error('Sign in before joining ranked matchmaking.')
+    }
+    const rating = mode === 'ranked' ? identity?.rating ?? 1000 : 1000
     const opponent = [...this.matchmakingQueue.entries()].find(
-      ([candidate]) => candidate.readyState === 1,
+      ([candidate, entry]) => {
+        if (candidate.readyState !== 1 || entry.mode !== mode) return false
+        if (mode === 'casual') return true
+        const elapsedSeconds = (Date.now() - entry.queuedAt) / 1000
+        const searchWindow = Math.min(1000, 250 + Math.floor(elapsedSeconds / 15) * 125)
+        return Math.abs(entry.rating - rating) <= searchWindow
+      },
     )
     if (opponent) {
       const [opponentSocket, opponentEntry] = opponent
@@ -417,9 +440,16 @@ export class OnlineRooms {
       () => this.expireMatchmakingEntry(socket),
       MATCHMAKING_QUEUE_TTL_MS,
     )
-    this.matchmakingQueue.set(socket, { deck: verifiedDeck, timeout })
+    this.matchmakingQueue.set(socket, {
+      deck: verifiedDeck,
+      mode,
+      rating,
+      queuedAt: Date.now(),
+      timeout,
+    })
     send(socket, 'matchmaking:queued', {
       expiresInSeconds: MATCHMAKING_QUEUE_TTL_MS / 1000,
+      mode,
     })
   }
 

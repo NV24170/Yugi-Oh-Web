@@ -72,6 +72,7 @@ export function OnlineDuel({
   const [spectatorCodeInput, setSpectatorCodeInput] = useState('')
   const [opponentConnected, setOpponentConnected] = useState(false)
   const [matching, setMatching] = useState(false)
+  const [matchmakingMode, setMatchmakingMode] = useState<'casual' | 'ranked'>('casual')
   const [pending, setPending] = useState(false)
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
@@ -268,6 +269,9 @@ export function OnlineDuel({
           case 'matchmaking:queued':
             setPending(false)
             setMatching(true)
+            setMatchmakingMode(
+              message.payload.mode === 'ranked' ? 'ranked' : 'casual',
+            )
             setConnection('Searching for opponent')
             setError('')
             break
@@ -396,10 +400,11 @@ export function OnlineDuel({
     if (!sendMessage('room:join', { code: roomCodeInput, deck })) setPending(false)
   }
 
-  function joinMatchmaking() {
+  function joinMatchmaking(mode: 'casual' | 'ranked' = 'casual') {
     ignoreRoomMessages.current = false
     setPending(true)
-    if (!sendMessage('matchmaking:join', { deck })) setPending(false)
+    setMatchmakingMode(mode)
+    if (!sendMessage('matchmaking:join', { deck, mode })) setPending(false)
   }
 
   function cancelMatchmaking() {
@@ -520,7 +525,7 @@ export function OnlineDuel({
         </div>
       ) : matching ? (
         <div className="room-waiting">
-          <span className="eyebrow">CASUAL MATCHMAKING</span>
+          <span className="eyebrow">{matchmakingMode === 'ranked' ? 'RANKED MATCHMAKING' : 'CASUAL MATCHMAKING'}</span>
           <img className="matchmaking-loader" src={summoningLoaderUrl} alt="" />
           <div className="room-code">Searching</div>
           <p>Your TCG Normal Monster deck is verified. This search expires after two minutes.</p>
@@ -540,9 +545,22 @@ export function OnlineDuel({
               type="button"
               className="button button-primary"
               disabled={!deckIsPlayable || connection !== 'Connected' || pending}
-              onClick={joinMatchmaking}
+              onClick={() => joinMatchmaking('casual')}
             >
               {pending ? 'Searching…' : 'Find opponent'} <span aria-hidden="true">→</span>
+            </button>
+          </section>
+          <section className="online-option">
+            <span className="option-index">02</span>
+            <h2>Enter ranked matchmaking</h2>
+            <p>Sign in and compete for a rating against duelist accounts near your level.</p>
+            <button
+              type="button"
+              className="button button-primary"
+              disabled={!deckIsPlayable || connection !== 'Connected' || pending}
+              onClick={() => joinMatchmaking('ranked')}
+            >
+              {pending ? 'Searching…' : 'Find ranked opponent'} <span aria-hidden="true">→</span>
             </button>
           </section>
           <section className="online-option">
@@ -616,7 +634,7 @@ export function OnlineDuel({
       {error && <p className="online-error" role="alert">{error}</p>}
       <div className="online-footnote">
         <span>All moves are checked by the server before being applied.</span>
-        <span>Normal Monster rules only · signed-in results are saved · no ranked matchmaking.</span>
+        <span>Normal Monster rules only · signed-in results are saved · ranked and casual queues available.</span>
       </div>
     </section>
   )

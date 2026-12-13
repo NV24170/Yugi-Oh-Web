@@ -466,6 +466,51 @@ test('casual matchmaking pairs verified decks into a server-owned duel', async (
   }
 })
 
+test('ranked matchmaking rejects anonymous players and separates queue modes', async () => {
+  const { app, port } = await openServer()
+  const sockets: WebSocket[] = []
+  try {
+    const anonymous = await connect(port)
+    sockets.push(anonymous)
+    const rankedErrorPromise = nextMessage(anonymous, 'duel:error')
+    anonymous.send(JSON.stringify({
+      type: 'matchmaking:join',
+      payload: { deck: createTestDeck('Anonymous'), mode: 'ranked' },
+    }))
+    const rankedError = await rankedErrorPromise
+    assert.match(String(rankedError.message), /Sign in before joining ranked matchmaking/)
+
+    const firstAccount = await registerAccount(port, 'RankedFirst')
+    const secondAccount = await registerAccount(port, 'RankedSecond')
+    const first = await connect(port, firstAccount.cookie)
+    const second = await connect(port, secondAccount.cookie)
+    sockets.push(first, second)
+
+    const firstQueuedPromise = nextMessage(first, 'matchmaking:queued')
+    first.send(JSON.stringify({
+      type: 'matchmaking:join',
+      payload: { deck: createTestDeck('Ranked First'), mode: 'ranked' },
+    }))
+    const firstQueued = await firstQueuedPromise
+    assert.equal(firstQueued.mode, 'ranked')
+
+    const firstJoinedPromise = nextMessage(first, 'room:joined')
+    const secondJoinedPromise = nextMessage(second, 'room:joined')
+    second.send(JSON.stringify({
+      type: 'matchmaking:join',
+      payload: { deck: createTestDeck('Ranked Second'), mode: 'ranked' },
+    }))
+    const [firstJoined, secondJoined] = await Promise.all([
+      firstJoinedPromise,
+      secondJoinedPromise,
+    ])
+    assert.equal(firstJoined.code, secondJoined.code)
+  } finally {
+    stopSockets(sockets)
+    await app.close()
+  }
+})
+
 test('cancelling matchmaking removes a player before the next pair is formed', async () => {
   const { app, port } = await openServer()
   const sockets: WebSocket[] = []

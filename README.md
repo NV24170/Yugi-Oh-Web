@@ -65,7 +65,9 @@ with the application stopped.
   Login and registration requests are rate-limited per connection address.
 - View casual online standings aggregated from server-recorded authenticated
   matches. Browser-synchronized history cannot alter standings; these results
-  are not an ELO rating or ranked matchmaking system.
+  are server-verified rating records. Ranked matchmaking pairs signed-in duelist
+  accounts within expanding rating windows; Elo-style side-effect updates use
+  the service role only.
 - Explicitly synchronize browser decks and solo results with a signed-in
   account. Authenticated online duel results are saved automatically. Sync
   merges by ID and keeps newer entries; it does not automatically upload deck

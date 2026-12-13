@@ -365,11 +365,12 @@ export function createDuelServer(options: ServerOptions = {}): DuelServer {
     options.resolveDeck,
     options.turnDurationMs,
     (accountId, match) => {
-      accounts.recordOnlineMatch(accountId, match)
       if (supabase.configured) {
         void supabase.recordVerifiedMatch(accountId, match).catch((error) => {
           console.error('Could not persist the verified Supabase match:', error)
         })
+      } else {
+        accounts.recordOnlineMatch(accountId, match)
       }
     },
   )
@@ -431,7 +432,11 @@ export function createDuelServer(options: ServerOptions = {}): DuelServer {
         const account = supabaseIdentity ?? accounts.getAccount(getSessionToken(request))
         rooms.setSocketIdentity(
           client,
-          account ? { id: account.id, username: account.username } : null,
+          account ? {
+            id: account.id,
+            username: account.username,
+            ...('rating' in account ? { rating: account.rating } : {}),
+          } : null,
         )
         client.on('message', (message) => {
           void rooms.handleMessage(client, message)
