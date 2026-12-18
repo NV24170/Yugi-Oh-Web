@@ -6,7 +6,7 @@ two human players. It is not a complete Yu-Gi-Oh! simulator.
 
 ## Run locally
 
-Requirements: Node.js 22.12 or later.
+Requirements: Node.js 22.13 or later (the server uses the built-in `node:sqlite` module, which needs no flag from 22.13).
 
 ```sh
 cd web
