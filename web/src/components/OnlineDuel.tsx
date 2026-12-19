@@ -1,5 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Broadcast, Check, Copy, Eye, Shield, Sword, Trophy, Users, WarningCircle } from '@phosphor-icons/react'
+import {
+  ArrowRight,
+  ArrowsClockwise,
+  Broadcast,
+  Check,
+  CheckCircle,
+  Copy,
+  Eye,
+  Hourglass,
+  Shield,
+  Sword,
+  Trophy,
+  Users,
+  WarningCircle,
+} from '@phosphor-icons/react'
 import { DuelBoard } from './DuelBoard.tsx'
 import type { Deck } from '../domain/decks.ts'
 import type { DuelState } from '../domain/duel.ts'
@@ -54,6 +68,21 @@ function readSavedSession(): OnlineSession | null {
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'The online connection failed.'
+}
+
+type ConnectionTone = 'ok' | 'busy' | 'warn'
+
+/** Maps the socket status text to a tone and icon so the state never depends on colour alone. */
+function connectionTone(connection: string): ConnectionTone {
+  if (connection === 'Reconnecting' || connection === 'Opponent reconnecting') return 'warn'
+  if (connection === 'Connecting' || connection === 'Waiting for opponent' || connection === 'Searching for opponent') return 'busy'
+  return 'ok'
+}
+
+function ConnectionIcon({ tone }: { tone: ConnectionTone }) {
+  if (tone === 'warn') return <ArrowsClockwise aria-hidden="true" size={16} weight="bold" className="spin-slow" />
+  if (tone === 'busy') return <Hourglass aria-hidden="true" size={16} weight="bold" />
+  return <CheckCircle aria-hidden="true" size={16} weight="fill" />
 }
 
 export function OnlineDuel({
@@ -469,8 +498,8 @@ export function OnlineDuel({
     return (
       <div className="online-page page page-wide">
         <div className="online-statusbar" role="status">
-          <span className="status-connection">
-            <i className={opponentConnected || spectatorView ? 'connected' : ''} aria-hidden="true" /> {connection}
+          <span className={`connection-pill tone-${connectionTone(connection)}`}>
+            <ConnectionIcon tone={connectionTone(connection)} /> {connection}
           </span>
           <span className="status-room">
             {spectatorView
@@ -513,8 +542,6 @@ export function OnlineDuel({
     )
   }
 
-  const connected = connection === 'Connected' || connection === 'In room' ||
-    connection === 'Waiting for opponent' || connection === 'Searching for opponent' || connection === 'Spectating'
   const lobbyReady = connection === 'Connected' && !pending
   const canQueue = deckIsPlayable && lobbyReady
   const canJoin = canQueue && roomCodeInput.length === 6
@@ -528,8 +555,9 @@ export function OnlineDuel({
           <h1>Challenge a duelist</h1>
           <p className="page-lede">Find a match or invite a friend to a private room. The server checks every move.</p>
         </div>
-        <span className={`connection-pill ${connected ? 'is-connected' : ''}`} role="status">
-          <i aria-hidden="true" />{connection}
+        <span className={`connection-pill tone-${connectionTone(connection)}`} role="status">
+          <ConnectionIcon tone={connectionTone(connection)} />
+          {connection}
         </span>
       </header>
 

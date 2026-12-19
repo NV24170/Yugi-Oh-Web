@@ -1,9 +1,12 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import {
+  ArrowCounterClockwise,
   ArrowRight,
   CheckCircle,
+  CloudCheck,
   DownloadSimple,
   FilePlus,
+  Funnel,
   Lightning,
   MagnifyingGlass,
   Minus,
@@ -11,6 +14,7 @@ import {
   Trash,
   UploadSimple,
   WarningCircle,
+  X,
 } from '@phosphor-icons/react'
 import {
   exportYdkDeck,
@@ -22,6 +26,17 @@ import {
   type DeckSection,
 } from '../domain/decks.ts'
 import type { CardDefinition, CardSearch } from '../domain/cards.ts'
+import {
+  cardKind,
+  countActiveFilters,
+  formatRelativeTime,
+  groupDeckSection,
+  isMonsterCard,
+  kindLabel,
+} from '../domain/presentation.ts'
+import { CardEmblem } from './CardVisual.tsx'
+import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { useMediaQuery } from '../hooks/useMediaQuery.ts'
 
 interface DeckBuilderProps {
   decks: Deck[]
@@ -40,10 +55,16 @@ interface DeckBuilderProps {
 }
 
 const sections: { key: DeckSection; title: string; limit: number }[] = [
-  { key: 'main', title: 'Main Deck', limit: 60 },
-  { key: 'extra', title: 'Extra Deck', limit: 15 },
-  { key: 'side', title: 'Side Deck', limit: 15 },
+  { key: 'main', title: 'Main', limit: 60 },
+  { key: 'extra', title: 'Extra', limit: 15 },
+  { key: 'side', title: 'Side', limit: 15 },
 ]
+
+const sectionTitle: Record<DeckSection, string> = {
+  main: 'Main Deck',
+  extra: 'Extra Deck',
+  side: 'Side Deck',
+}
 
 const cardTypes = [
   ['All types', ''],
@@ -74,16 +95,110 @@ function cardCount(deck: Deck, cardId: number): number {
   return [...deck.main, ...deck.extra, ...deck.side].filter((card) => card.id === cardId).length
 }
 
-function sectionCount(deck: Deck, section: DeckSection): number {
-  return deck[section].length
+function banlistClass(card: CardDefinition): string {
+  return card.tcgBanStatus ? card.tcgBanStatus.toLowerCase().replace('-', '') : ''
 }
 
-/** Groups a card into the broad kind used for its colour stripe (never colour alone: the type is also printed). */
-function cardKind(card: CardDefinition): 'spell' | 'trap' | 'extra' | 'monster' {
-  if (card.type.includes('Spell')) return 'spell'
-  if (card.type.includes('Trap')) return 'trap'
-  if (/Fusion|Synchro|XYZ|Link/.test(card.type)) return 'extra'
-  return 'monster'
+/** Why a card cannot be added to the active section right now, or null when it can. */
+function addBlockReason(deck: Deck, card: CardDefinition, section: DeckSection, sectionLimit: number): string | null {
+  const limit = getCardCopyLimit(card)
+  if (limit === 0) return 'Forbidden on the TCG banlist'
+  if (cardCount(deck, card.id) >= limit) return `Copy limit reached (${limit} of ${limit})`
+  if (deck[section].length >= sectionLimit) return `${sectionTitle[section]} is full (${sectionLimit} cards)`
+  return null
+}
+
+function CardStats({ card }: { card: CardDefinition }) {
+  if (card.attack === undefined) return null
+  return (
+    <span className="card-stats">
+      <span><small>ATK</small>{card.attack}</span>
+      <span><small>DEF</small>{card.defense ?? '—'}</span>
+    </span>
+  )
+}
+
+function CardPreview({
+  card,
+  deck,
+  section,
+  blockReason,
+  onAdd,
+  onRemove,
+  onClose,
+  headingId,
+}: {
+  card: CardDefinition
+  deck: Deck
+  section: DeckSection
+  blockReason: string | null
+  onAdd: () => void
+  onRemove: () => void
+  onClose?: () => void
+  headingId: string
+}) {
+  const inSection = deck[section].filter((item) => item.id === card.id).length
+  const inDeck = cardCount(deck, card.id)
+  const limit = getCardCopyLimit(card)
+  return (
+    <article className={`card-preview kind-${cardKind(card)}`} aria-labelledby={headingId}>
+      <div className="card-preview-face">
+        <CardEmblem card={card} size={56} />
+        <div className="card-preview-title">
+          <p className="eyebrow">{kindLabel(card)}</p>
+          <h3 id={headingId}>{card.name}</h3>
+          <p className="card-preview-type">{card.type}</p>
+        </div>
+        {onClose && (
+          <button type="button" className="icon-button card-preview-close" aria-label="Close card preview" onClick={onClose}>
+            <X aria-hidden="true" size={18} weight="bold" />
+          </button>
+        )}
+      </div>
+      <dl className="card-preview-facts">
+        {card.attribute && <div><dt>Attribute</dt><dd>{card.attribute}</dd></div>}
+        {card.level !== undefined && <div><dt>{card.type.includes('XYZ') ? 'Rank' : card.type.includes('Link') ? 'Link' : 'Level'}</dt><dd>{card.level}</dd></div>}
+        {card.race && <div><dt>{isMonsterCard(card) ? 'Monster type' : 'Property'}</dt><dd>{card.race}</dd></div>}
+        {card.archetype && <div><dt>Archetype</dt><dd>{card.archetype}</dd></div>}
+        {card.attack !== undefined && <div><dt>ATK / DEF</dt><dd className="tabular">{card.attack} / {card.defense ?? '—'}</dd></div>}
+        <div>
+          <dt>TCG status</dt>
+          <dd>
+            {card.tcgBanStatus
+              ? <span className={`badge banlist-tag ${banlistClass(card)}`}>{card.tcgBanStatus}</span>
+              : 'Unlimited'}
+          </dd>
+        </div>
+      </dl>
+      {card.description && <p className="card-preview-text">{card.description}</p>}
+      <div className="card-preview-footer">
+        <p className="card-preview-count tabular">
+          {inDeck} of {limit} {limit === 1 ? 'copy' : 'copies'} in this deck
+          {inSection > 0 && inSection !== inDeck ? ` · ${inSection} in ${sectionTitle[section]}` : ''}
+        </p>
+        <div className="card-preview-actions">
+          <button
+            type="button"
+            className="button button-quiet"
+            disabled={inSection === 0}
+            onClick={onRemove}
+          >
+            <Minus aria-hidden="true" size={18} weight="bold" /> Remove one
+          </button>
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={blockReason !== null}
+            onClick={onAdd}
+            aria-describedby={blockReason ? `${headingId}-block` : undefined}
+          >
+            <Plus aria-hidden="true" size={18} weight="bold" /> Add to {sectionTitle[section]}
+          </button>
+        </div>
+        {blockReason && <p className="helper-text" id={`${headingId}-block`}>{blockReason}</p>}
+      </div>
+    </article>
+  )
 }
 
 export function DeckBuilder({
@@ -112,17 +227,55 @@ export function DeckBuilder({
   const [levelFilter, setLevelFilter] = useState('')
   const [raceFilter, setRaceFilter] = useState('')
   const [archetypeFilter, setArchetypeFilter] = useState('')
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [hasSearched, setHasSearched] = useState(false)
+  const [previewCard, setPreviewCard] = useState<CardDefinition | null>(null)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [announcement, setAnnouncement] = useState('')
+  const [clock, setClock] = useState(() => Date.now())
   const importRef = useRef<HTMLInputElement>(null)
   const tabRefs = useRef<Partial<Record<DeckSection, HTMLButtonElement | null>>>({})
+  const previewDialogRef = useRef<HTMLDialogElement>(null)
+  const previewHeadingId = useId()
+  const wideLayout = useMediaQuery('(min-width: 1180px)')
   const validationIssues = validateDeck(deck)
   const supportIssues = getDuelSupportIssues(deck)
   const statistics = getDeckStatistics(deck)
   const canDuel = validationIssues.length === 0 && supportIssues.length === 0
+  const issueCount = validationIssues.length + supportIssues.length
   const sectionLimit = sections.find((item) => item.key === section)!.limit
+  const groupedCards = groupDeckSection(deck[section])
+  const activeFilters = countActiveFilters({
+    type: typeFilter,
+    attribute: attributeFilter,
+    level: levelFilter,
+    race: raceFilter,
+    archetype: archetypeFilter,
+  })
+
+  // Keeps the "saved" timestamp current without re-rendering more than once a minute.
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  // On narrow layouts the preview opens as a modal sheet; on wide layouts it has its own column.
+  useEffect(() => {
+    const dialog = previewDialogRef.current
+    if (!dialog) return
+    const shouldOpen = previewCard !== null && !wideLayout
+    if (shouldOpen && !dialog.open) dialog.showModal()
+    if (!shouldOpen && dialog.open) dialog.close()
+  }, [previewCard, wideLayout])
+
+  function runSearch(query: CardSearch) {
+    setHasSearched(true)
+    onSearch(query)
+  }
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    onSearch({
+    runSearch({
       name: searchText,
       type: typeFilter,
       attribute: attributeFilter,
@@ -132,15 +285,23 @@ export function DeckBuilder({
     })
   }
 
+  function resetFilters() {
+    setSearchText('')
+    setTypeFilter('')
+    setAttributeFilter('')
+    setLevelFilter('')
+    setRaceFilter('')
+    setArchetypeFilter('')
+  }
+
   function updateName(name: string) {
     onUpdateDeck({ ...deck, name: name.slice(0, DECK_NAME_MAX_LENGTH), updatedAt: Date.now() })
   }
 
   function addCard(card: CardDefinition) {
-    if (
-      cardCount(deck, card.id) >= getCardCopyLimit(card) ||
-      sectionCount(deck, section) >= sectionLimit
-    ) {
+    const reason = addBlockReason(deck, card, section, sectionLimit)
+    if (reason) {
+      setAnnouncement(`${card.name} was not added. ${reason}.`)
       return
     }
     onUpdateDeck({
@@ -148,14 +309,22 @@ export function DeckBuilder({
       [section]: [...deck[section], card],
       updatedAt: Date.now(),
     })
+    setAnnouncement(`Added ${card.name} to the ${sectionTitle[section]}. ${cardCount(deck, card.id) + 1} in deck.`)
   }
 
   function removeCard(index: number) {
+    const removed = deck[section][index]
     onUpdateDeck({
       ...deck,
       [section]: deck[section].filter((_, cardIndex) => cardIndex !== index),
       updatedAt: Date.now(),
     })
+    if (removed) setAnnouncement(`Removed one ${removed.name} from the ${sectionTitle[section]}.`)
+  }
+
+  function removeOne(card: CardDefinition) {
+    const index = deck[section].map((item) => item.id).lastIndexOf(card.id)
+    if (index >= 0) removeCard(index)
   }
 
   function exportDeck(format: 'json' | 'ydk') {
@@ -168,10 +337,7 @@ export function DeckBuilder({
     link.download = `${deck.name.trim().replace(/[^a-z0-9-_]+/gi, '-') || 'deck'}.${format}`
     link.click()
     URL.revokeObjectURL(url)
-  }
-
-  function confirmDelete() {
-    if (window.confirm(`Delete “${deck.name || 'Untitled deck'}”? This removes it from this device.`)) onDeleteDeck()
+    setAnnouncement(`Exported ${deck.name || 'deck'} as ${format.toUpperCase()}.`)
   }
 
   function handleTabKey(event: KeyboardEvent<HTMLButtonElement>) {
@@ -188,132 +354,178 @@ export function DeckBuilder({
     tabRefs.current[key]?.focus()
   }
 
+  const preview = previewCard && (
+    <CardPreview
+      card={previewCard}
+      deck={deck}
+      section={section}
+      blockReason={addBlockReason(deck, previewCard, section, sectionLimit)}
+      onAdd={() => addCard(previewCard)}
+      onRemove={() => removeOne(previewCard)}
+      onClose={wideLayout ? undefined : () => setPreviewCard(null)}
+      headingId={previewHeadingId}
+    />
+  )
+
   return (
-    <div className="studio-layout page page-wide">
-      <section className="panel library-panel" aria-labelledby="card-search-heading">
-        <div className="panel-heading">
-          <div>
-            <p className="eyebrow">Card database</p>
-            <h2 id="card-search-heading">Card search</h2>
+    <div className="studio page page-wide">
+      <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
+
+      <div className="studio-layout">
+        <section className="panel library-panel" aria-labelledby="card-search-heading">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">Card library</p>
+              <h2 id="card-search-heading">Find cards</h2>
+            </div>
+            <span className="source-tag">TCG data via YGOPRODeck</span>
           </div>
-          <span className="source-tag">via YGOPRODeck</span>
-        </div>
-        <form className="search-form" onSubmit={submitSearch} role="search" aria-label="Card database">
-          <div className="search-primary">
-            <label className="field field-grow" htmlFor="card-search">
-              <span className="field-label">Card name</span>
-              <span className="input-with-icon">
-                <MagnifyingGlass aria-hidden="true" size={18} />
-                <input
-                  id="card-search"
-                  type="search"
-                  value={searchText}
-                  onChange={(event) => setSearchText(event.target.value)}
-                  placeholder="e.g. Dragon"
-                  enterKeyHint="search"
-                />
-              </span>
-            </label>
-            <label className="field" htmlFor="card-type">
-              <span className="field-label">Card type</span>
-              <select id="card-type" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
-                {cardTypes.map(([label, value]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
-          </div>
-          <div className="search-filters">
-            <label className="field" htmlFor="card-attribute">
-              <span className="field-label">Attribute</span>
-              <select id="card-attribute" value={attributeFilter} onChange={(event) => setAttributeFilter(event.target.value)}>
-                <option value="">Any</option>
-                {attributes.map((attribute) => <option key={attribute} value={attribute}>{attribute}</option>)}
-              </select>
-            </label>
-            <label className="field" htmlFor="card-level">
-              <span className="field-label">Level</span>
-              <select id="card-level" value={levelFilter} onChange={(event) => setLevelFilter(event.target.value)}>
-                <option value="">Any</option>
-                {monsterLevels.map((level) => <option key={level} value={level}>Level {level}</option>)}
-              </select>
-            </label>
-            <label className="field" htmlFor="card-race">
-              <span className="field-label">Race</span>
-              <select id="card-race" value={raceFilter} onChange={(event) => setRaceFilter(event.target.value)}>
-                <option value="">Any</option>
-                {monsterRaces.map((race) => <option key={race} value={race}>{race}</option>)}
-              </select>
-            </label>
-            <label className="field" htmlFor="card-archetype">
-              <span className="field-label">Archetype</span>
-              <input
-                id="card-archetype"
-                value={archetypeFilter}
-                onChange={(event) => setArchetypeFilter(event.target.value)}
-                placeholder="Any"
-              />
-            </label>
-          </div>
-          <button className="button button-primary search-button" type="submit" disabled={searching}>
-            {searching
-              ? <><span className="spinner" aria-hidden="true" /> Searching…</>
-              : <><MagnifyingGlass aria-hidden="true" size={18} weight="bold" /> Search</>}
-          </button>
-        </form>
-        {searchError && (
-          <p className="inline-error" role="alert">
-            <WarningCircle aria-hidden="true" size={18} weight="fill" />
-            {searchError} Check your connection and search again.
-          </p>
-        )}
-        <div className="card-results" aria-busy={searching} aria-label="Search results">
-          {searching && results.length === 0 && Array.from({ length: 4 }, (_, index) => (
-            <div className="result-card skeleton" key={index} aria-hidden="true" />
-          ))}
-          {visibleResults.map((card) => {
-            const copies = cardCount(deck, card.id)
-            const atLimit =
-              copies >= getCardCopyLimit(card) ||
-              sectionCount(deck, section) >= sectionLimit
-            return (
-              <article className={`result-card kind-${cardKind(card)}`} key={card.id}>
-                <div className="result-copy">
-                  <h3>{card.name}</h3>
-                  <p className="result-type">{card.type}</p>
-                  <div className="result-badges">
-                    {card.attribute && <span className="badge">{card.attribute}</span>}
-                    {card.level !== undefined && <span className="badge">LV {card.level}</span>}
-                    {card.race && <span className="badge">{card.race}</span>}
-                    {card.tcgBanStatus && (
-                      <span className={`badge banlist-tag ${card.tcgBanStatus.toLowerCase().replace('-', '')}`}>
-                        TCG {card.tcgBanStatus}
-                      </span>
-                    )}
-                    {copies > 0 && <span className="badge badge-owned">{copies} in deck</span>}
-                  </div>
-                  <p className="result-description">{card.description}</p>
-                  {card.attack !== undefined && (
-                    <p className="card-stats">
-                      <span><small>ATK</small>{card.attack}</span>
-                      <span><small>DEF</small>{card.defense ?? '—'}</span>
-                    </p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="icon-button add-button"
-                  aria-label={`Add ${card.name} to the ${section} deck`}
-                  title={atLimit ? 'Copy limit or section limit reached' : `Add to ${section} deck`}
-                  disabled={atLimit}
-                  onClick={() => addCard(card)}
-                >
-                  <Plus aria-hidden="true" size={20} weight="bold" />
+
+          <form className="search-form" onSubmit={submitSearch} role="search" aria-label="Card database">
+            <div className="search-primary">
+              <label className="field field-grow" htmlFor="card-search">
+                <span className="field-label">Card name</span>
+                <span className="input-with-icon">
+                  <MagnifyingGlass aria-hidden="true" size={18} />
+                  <input
+                    id="card-search"
+                    type="search"
+                    value={searchText}
+                    onChange={(event) => setSearchText(event.target.value)}
+                    placeholder="e.g. Dragon"
+                    enterKeyHint="search"
+                  />
+                </span>
+              </label>
+              <label className="field search-type" htmlFor="card-type">
+                <span className="field-label">Card type</span>
+                <select id="card-type" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
+                  {cardTypes.map(([label, value]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+              <button className="button button-primary search-button" type="submit" disabled={searching}>
+                {searching
+                  ? <><span className="spinner" aria-hidden="true" /> Searching…</>
+                  : <><MagnifyingGlass aria-hidden="true" size={18} weight="bold" /> Search</>}
+              </button>
+            </div>
+
+            <div className="filter-bar">
+              <button
+                type="button"
+                className="button button-quiet button-sm filter-toggle"
+                aria-expanded={filtersOpen}
+                aria-controls="search-filters"
+                onClick={() => setFiltersOpen((open) => !open)}
+              >
+                <Funnel aria-hidden="true" size={16} /> More filters
+                {activeFilters > 0 && <span className="filter-count tabular">{activeFilters}</span>}
+              </button>
+              {(activeFilters > 0 || searchText) && (
+                <button type="button" className="text-button reset-filters" onClick={resetFilters}>
+                  <ArrowCounterClockwise aria-hidden="true" size={16} /> Reset filters
                 </button>
-              </article>
-            )
-          })}
+              )}
+            </div>
+
+            <div id="search-filters" className={`search-filters ${filtersOpen ? 'is-open' : ''}`}>
+              <label className="field" htmlFor="card-attribute">
+                <span className="field-label">Attribute</span>
+                <select id="card-attribute" value={attributeFilter} onChange={(event) => setAttributeFilter(event.target.value)}>
+                  <option value="">Any</option>
+                  {attributes.map((attribute) => <option key={attribute} value={attribute}>{attribute}</option>)}
+                </select>
+              </label>
+              <label className="field" htmlFor="card-level">
+                <span className="field-label">Level / Rank</span>
+                <select id="card-level" value={levelFilter} onChange={(event) => setLevelFilter(event.target.value)}>
+                  <option value="">Any</option>
+                  {monsterLevels.map((level) => <option key={level} value={level}>{level}</option>)}
+                </select>
+              </label>
+              <label className="field" htmlFor="card-race">
+                <span className="field-label">Monster type</span>
+                <select id="card-race" value={raceFilter} onChange={(event) => setRaceFilter(event.target.value)}>
+                  <option value="">Any</option>
+                  {monsterRaces.map((race) => <option key={race} value={race}>{race}</option>)}
+                </select>
+              </label>
+              <label className="field" htmlFor="card-archetype">
+                <span className="field-label">Archetype</span>
+                <input
+                  id="card-archetype"
+                  value={archetypeFilter}
+                  onChange={(event) => setArchetypeFilter(event.target.value)}
+                  placeholder="Any"
+                />
+              </label>
+            </div>
+          </form>
+
+          {searchError && (
+            <p className="inline-error" role="alert">
+              <WarningCircle aria-hidden="true" size={18} weight="fill" />
+              <span>{searchError} Check your connection and search again.</span>
+            </p>
+          )}
+
+          {results.length > 0 && (
+            <div className="results-header">
+              <span className="tabular"><b>{results.length.toLocaleString()}</b> cards</span>
+              <span>Adding to <b>{sectionTitle[section]}</b></span>
+            </div>
+          )}
+
+          <ul className="card-results" aria-busy={searching} aria-label="Search results">
+            {searching && results.length === 0 && Array.from({ length: 8 }, (_, index) => (
+              <li className="card-tile skeleton" key={index} aria-hidden="true" />
+            ))}
+            {visibleResults.map((card) => {
+              const copies = cardCount(deck, card.id)
+              const blockReason = addBlockReason(deck, card, section, sectionLimit)
+              const selected = previewCard?.id === card.id
+              return (
+                <li className={`card-tile kind-${cardKind(card)} ${selected ? 'is-selected' : ''}`} key={card.id}>
+                  <button
+                    type="button"
+                    className="card-tile-select"
+                    aria-pressed={selected}
+                    onClick={() => setPreviewCard(card)}
+                    title={card.name}
+                  >
+                    <CardEmblem card={card} size={30} />
+                    <span className="card-tile-name">{card.name}</span>
+                    <span className="card-tile-type">
+                      {[card.attribute, card.level !== undefined ? `LV ${card.level}` : null, card.race]
+                        .filter(Boolean).join(' · ') || card.type}
+                    </span>
+                    <CardStats card={card} />
+                    <span className="sr-only">{card.type}. Show details.</span>
+                  </button>
+                  <span className="card-tile-badges">
+                    {card.tcgBanStatus && (
+                      <span className={`badge banlist-tag ${banlistClass(card)}`}>{card.tcgBanStatus}</span>
+                    )}
+                    {copies > 0 && <span className="badge badge-owned tabular">×{copies}</span>}
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-button card-tile-add"
+                    aria-label={`Add ${card.name} to the ${sectionTitle[section]}`}
+                    title={blockReason ?? `Add to ${sectionTitle[section]}`}
+                    disabled={blockReason !== null}
+                    onClick={() => addCard(card)}
+                  >
+                    <Plus aria-hidden="true" size={18} weight="bold" />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+
           {results.length > visibleCount && (
             <div className="results-more">
-              <span>Showing {visibleCount} of {results.length.toLocaleString()} cards</span>
+              <span className="tabular">Showing {visibleCount} of {results.length.toLocaleString()} cards</span>
               <button
                 type="button"
                 className="button button-quiet button-sm"
@@ -323,175 +535,270 @@ export function DeckBuilder({
               </button>
             </div>
           )}
+
           {!searching && results.length === 0 && !searchError && (
-            <div className="empty-state compact">
-              <span className="empty-icon" aria-hidden="true"><MagnifyingGlass size={28} /></span>
-              <p>Search the TCG card database to begin.</p>
-              <button
-                type="button"
-                className="button button-quiet"
-                onClick={() => onSearch({ name: '', type: 'Normal Monster' })}
-              >
-                Browse Normal Monsters
+            hasSearched ? (
+              <div className="empty-state compact">
+                <span className="empty-icon" aria-hidden="true"><MagnifyingGlass size={28} /></span>
+                <p>No cards match this search.</p>
+                <small>Try a shorter name or fewer filters. Names match partially, so “drag” finds every Dragon.</small>
+                {(activeFilters > 0 || searchText) && (
+                  <button type="button" className="button button-quiet" onClick={resetFilters}>
+                    <ArrowCounterClockwise aria-hidden="true" size={18} /> Reset filters
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="empty-state compact">
+                <span className="empty-icon" aria-hidden="true"><MagnifyingGlass size={28} /></span>
+                <p>Search the TCG card database to begin.</p>
+                <small>Practice duels use Normal Monsters, so that is a good place to start.</small>
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  onClick={() => runSearch({ name: '', type: 'Normal Monster' })}
+                >
+                  Browse Normal Monsters
+                </button>
+              </div>
+            )
+          )}
+
+          <p className="source-note">
+            Card names and data provided by <a href="https://ygoprodeck.com/" target="_blank" rel="noreferrer">YGOPRODeck</a>.
+            Results are cached on this device. Card artwork is not part of the card data, so cards show Aegis emblems instead.
+          </p>
+        </section>
+
+        {wideLayout && (
+          <aside className="panel preview-panel" aria-label="Card preview">
+            {preview ?? (
+              <div className="empty-state compact">
+                <span className="empty-icon" aria-hidden="true"><Plus size={28} /></span>
+                <p>Select a card to see its full text.</p>
+                <small>Use the plus button on a card to add it straight to your deck.</small>
+              </div>
+            )}
+          </aside>
+        )}
+
+        <section className="panel deck-panel" aria-labelledby="deck-editor-heading">
+          <div className="deck-heading">
+            <div className="deck-heading-title">
+              <p className="eyebrow">Deck Studio</p>
+              <h2 id="deck-editor-heading">Your deck</h2>
+            </div>
+            <div className="deck-toolbar" role="toolbar" aria-label="Deck actions">
+              <button type="button" className="button button-quiet button-sm" onClick={onCreateDeck}>
+                <FilePlus aria-hidden="true" size={18} /> New
               </button>
+              <button type="button" className="button button-quiet button-sm" onClick={onBuildPracticeDeck} disabled={searching}>
+                <Lightning aria-hidden="true" size={18} /> Quickstart
+              </button>
+              <button type="button" className="button button-quiet button-sm" onClick={() => importRef.current?.click()}>
+                <UploadSimple aria-hidden="true" size={18} /> Import
+              </button>
+              <input
+                ref={importRef}
+                className="sr-only"
+                type="file"
+                tabIndex={-1}
+                accept=".json,.ydk,application/json,text/plain"
+                aria-label="Import JSON or YDK deck"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  if (file) onImport(file)
+                  event.target.value = ''
+                }}
+              />
+              <button type="button" className="button button-quiet button-sm" onClick={() => exportDeck('ydk')}>
+                <DownloadSimple aria-hidden="true" size={18} /> YDK
+              </button>
+              <button type="button" className="button button-quiet button-sm" onClick={() => exportDeck('json')}>
+                <DownloadSimple aria-hidden="true" size={18} /> JSON
+              </button>
+              {decks.length > 1 && (
+                <button type="button" className="button button-danger-quiet button-sm" onClick={() => setConfirmingDelete(true)}>
+                  <Trash aria-hidden="true" size={18} /> Delete
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="deck-name-row">
+            <label className="field" htmlFor="deck-select">
+              <span className="field-label">Deck</span>
+              <select id="deck-select" value={deck.id} onChange={(event) => onSelectDeck(event.target.value)}>
+                {decks.map((item) => <option key={item.id} value={item.id}>{item.name || 'Untitled deck'}</option>)}
+              </select>
+            </label>
+            <label className="field field-grow" htmlFor="deck-name">
+              <span className="field-label">Name</span>
+              <input
+                id="deck-name"
+                value={deck.name}
+                maxLength={DECK_NAME_MAX_LENGTH}
+                onChange={(event) => updateName(event.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="deck-status-row">
+            <span className={`validation-chip ${canDuel ? 'is-valid' : 'is-invalid'}`} role="status">
+              {canDuel
+                ? <><CheckCircle aria-hidden="true" size={18} weight="fill" /> Ready for a practice duel</>
+                : <><WarningCircle aria-hidden="true" size={18} weight="fill" /> {issueCount} issue{issueCount === 1 ? '' : 's'} to fix</>}
+            </span>
+            <span className="save-status">
+              <CloudCheck aria-hidden="true" size={16} />
+              Saved on this device · <time dateTime={new Date(deck.updatedAt).toISOString()}>{formatRelativeTime(deck.updatedAt, clock)}</time>
+            </span>
+          </div>
+
+          <dl className="deck-statistics" aria-label="Deck statistics">
+            <div><dt>Main</dt><dd className="tabular">{statistics.mainCount}<small>/60</small></dd></div>
+            <div><dt>Extra</dt><dd className="tabular">{statistics.extraCount}<small>/15</small></dd></div>
+            <div><dt>Side</dt><dd className="tabular">{statistics.sideCount}<small>/15</small></dd></div>
+            <div><dt>Monster · Spell · Trap</dt><dd className="tabular">{statistics.monsters} · {statistics.spells} · {statistics.traps}</dd></div>
+            <div><dt>Avg. level</dt><dd className="tabular">{statistics.averageLevel ?? '—'}</dd></div>
+            <div><dt>Avg. ATK</dt><dd className="tabular">{statistics.averageAttack?.toLocaleString() ?? '—'}</dd></div>
+          </dl>
+
+          {issueCount > 0 && (
+            <div className="validation-notice">
+              <ul>
+                {validationIssues.map((issue) => <li key={issue}>{issue}</li>)}
+                {supportIssues.map((issue) => <li key={issue}>{issue}</li>)}
+              </ul>
+              <p className="muted">
+                The practice engine accepts 40–60 Main Deck Normal Monsters. Copy limits follow the TCG banlist data from the card database.
+              </p>
             </div>
           )}
-        </div>
-        <p className="source-note">
-          Card names and data provided by <a href="https://ygoprodeck.com/" target="_blank" rel="noreferrer">YGOPRODeck</a>.
-          Results are cached on this device; artwork is not shown. Card artwork and trademarks remain with their respective owners.
-        </p>
-      </section>
 
-      <section className="panel deck-panel" aria-labelledby="deck-editor-heading">
-        <div className="panel-heading deck-heading">
-          <div>
-            <p className="eyebrow">Deck Studio</p>
-            <h2 id="deck-editor-heading">Build your deck</h2>
-          </div>
-          <div className="deck-toolbar" role="toolbar" aria-label="Deck actions">
-            <button type="button" className="button button-quiet button-sm" onClick={onCreateDeck}>
-              <FilePlus aria-hidden="true" size={18} /> New
-            </button>
-            <button type="button" className="button button-quiet button-sm" onClick={onBuildPracticeDeck} disabled={searching}>
-              <Lightning aria-hidden="true" size={18} /> Quickstart
-            </button>
-            <button type="button" className="button button-quiet button-sm" onClick={() => importRef.current?.click()}>
-              <UploadSimple aria-hidden="true" size={18} /> Import
-            </button>
-            <input
-              ref={importRef}
-              className="sr-only"
-              type="file"
-              tabIndex={-1}
-              accept=".json,.ydk,application/json,text/plain"
-              aria-label="Import JSON or YDK deck"
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                if (file) onImport(file)
-                event.target.value = ''
-              }}
-            />
-            <button type="button" className="button button-quiet button-sm" onClick={() => exportDeck('json')}>
-              <DownloadSimple aria-hidden="true" size={18} /> JSON
-            </button>
-            <button type="button" className="button button-quiet button-sm" onClick={() => exportDeck('ydk')}>
-              <DownloadSimple aria-hidden="true" size={18} /> YDK
-            </button>
-            {decks.length > 1 && (
-              <button type="button" className="button button-danger-quiet button-sm" onClick={confirmDelete}>
-                <Trash aria-hidden="true" size={18} /> Delete
+          <div className="segmented deck-tabs" role="tablist" aria-label="Deck sections">
+            {sections.map((item) => (
+              <button
+                key={item.key}
+                ref={(element) => { tabRefs.current[item.key] = element }}
+                id={`deck-tab-${item.key}`}
+                type="button"
+                role="tab"
+                aria-selected={section === item.key}
+                aria-controls="deck-section-panel"
+                tabIndex={section === item.key ? 0 : -1}
+                className={`deck-tab tab-${item.key}`}
+                onClick={() => setSection(item.key)}
+                onKeyDown={handleTabKey}
+              >
+                {item.title}
+                <span className="count">{deck[item.key].length}<span className="sr-only"> of {item.limit}</span></span>
               </button>
+            ))}
+          </div>
+
+          <div
+            className="deck-list"
+            id="deck-section-panel"
+            role="tabpanel"
+            aria-labelledby={`deck-tab-${section}`}
+          >
+            {groupedCards.length > 0 && (
+              <ul>
+                {groupedCards.map(({ card, count, lastIndex }) => {
+                  const blockReason = addBlockReason(deck, card, section, sectionLimit)
+                  return (
+                    <li className={`deck-row kind-${cardKind(card)} ${previewCard?.id === card.id ? 'is-selected' : ''}`} key={card.id}>
+                      <span className="deck-row-count tabular" aria-label={`${count} ${count === 1 ? 'copy' : 'copies'}`}>{count}×</span>
+                      <button type="button" className="deck-row-name" onClick={() => setPreviewCard(card)}>
+                        {card.name}
+                        <small>
+                          {card.type}
+                          {card.tcgBanStatus ? ` · TCG ${card.tcgBanStatus}` : ''}
+                        </small>
+                      </button>
+                      {card.attack !== undefined && (
+                        <span className="deck-row-stat tabular">{card.attack}<small>/</small>{card.defense ?? '—'}</span>
+                      )}
+                      <span className="deck-row-actions">
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={`Remove one ${card.name} from the ${sectionTitle[section]}`}
+                          onClick={() => removeCard(lastIndex)}
+                        >
+                          <Minus aria-hidden="true" size={16} weight="bold" />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={`Add another ${card.name} to the ${sectionTitle[section]}`}
+                          title={blockReason ?? undefined}
+                          disabled={blockReason !== null}
+                          onClick={() => addCard(card)}
+                        >
+                          <Plus aria-hidden="true" size={16} weight="bold" />
+                        </button>
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+            {deck[section].length === 0 && (
+              <div className="empty-state">
+                <span className="empty-icon" aria-hidden="true"><Plus size={28} /></span>
+                <p>The {sectionTitle[section]} is empty.</p>
+                <small>While this tab is open, cards you add from the library go to the {sectionTitle[section]}.</small>
+              </div>
             )}
           </div>
-        </div>
-        <div className="deck-name-row">
-          <label className="field" htmlFor="deck-select">
-            <span className="field-label">Current deck</span>
-            <select id="deck-select" value={deck.id} onChange={(event) => onSelectDeck(event.target.value)}>
-              {decks.map((item) => <option key={item.id} value={item.id}>{item.name || 'Untitled deck'}</option>)}
-            </select>
-          </label>
-          <label className="field field-grow" htmlFor="deck-name">
-            <span className="field-label">Deck name</span>
-            <input
-              id="deck-name"
-              value={deck.name}
-              maxLength={DECK_NAME_MAX_LENGTH}
-              onChange={(event) => updateName(event.target.value)}
-            />
-          </label>
-          <span className={`validation-chip ${canDuel ? 'is-valid' : 'is-invalid'}`} role="status">
-            {canDuel
-              ? <><CheckCircle aria-hidden="true" size={18} weight="fill" /> Ready for a practice duel</>
-              : <><WarningCircle aria-hidden="true" size={18} weight="fill" /> Deck needs attention</>}
-          </span>
-        </div>
-        <dl className="deck-statistics" aria-label="Deck statistics">
-          <div><dt>Main · unique</dt><dd>{statistics.mainCount} · {statistics.uniqueMainCards}</dd></div>
-          <div><dt>Extra</dt><dd>{statistics.extraCount}<small>/15</small></dd></div>
-          <div><dt>Side</dt><dd>{statistics.sideCount}<small>/15</small></dd></div>
-          <div><dt>Monster · Spell · Trap</dt><dd>{statistics.monsters} · {statistics.spells} · {statistics.traps}</dd></div>
-          <div><dt>Average level</dt><dd>{statistics.averageLevel ?? '—'}</dd></div>
-          <div><dt>Average ATK</dt><dd>{statistics.averageAttack?.toLocaleString() ?? '—'}</dd></div>
-        </dl>
-        {(validationIssues.length > 0 || supportIssues.length > 0) && (
-          <div className="validation-notice">
-            <ul>
-              {validationIssues.map((issue) => <li key={issue}>{issue}</li>)}
-              {supportIssues.map((issue) => <li key={issue}>{issue}</li>)}
-            </ul>
-            <p className="muted">
-              The practice engine accepts only 40–60 Main Deck Normal Monsters.
-              Copy limits use the TCG banlist data returned by the card database.
-            </p>
-          </div>
-        )}
-        <div className="deck-tabs" role="tablist" aria-label="Deck sections">
-          {sections.map((item) => (
+
+          <div className="deck-footer">
+            <span className="tabular">{deck.main.length} main · {deck.extra.length} extra · {deck.side.length} side</span>
             <button
-              key={item.key}
-              ref={(element) => { tabRefs.current[item.key] = element }}
-              id={`deck-tab-${item.key}`}
               type="button"
-              role="tab"
-              aria-selected={section === item.key}
-              aria-controls="deck-section-panel"
-              tabIndex={section === item.key ? 0 : -1}
-              className={`deck-tab ${section === item.key ? 'active' : ''}`}
-              onClick={() => setSection(item.key)}
-              onKeyDown={handleTabKey}
+              className="button button-primary duel-button"
+              disabled={!canDuel}
+              onClick={onStartDuel}
+              aria-describedby={!canDuel ? 'deck-duel-hint' : undefined}
             >
-              {item.title}<span>{deck[item.key].length}/{item.limit}</span>
+              Enter practice duel <ArrowRight aria-hidden="true" size={18} weight="bold" />
             </button>
-          ))}
-        </div>
-        <div
-          className="deck-list"
-          id="deck-section-panel"
-          role="tabpanel"
-          aria-labelledby={`deck-tab-${section}`}
+            {!canDuel && <span id="deck-duel-hint" className="sr-only">Fix the deck issues listed above to start a duel.</span>}
+          </div>
+        </section>
+      </div>
+
+      {!wideLayout && (
+        <dialog
+          ref={previewDialogRef}
+          className="preview-sheet"
+          aria-labelledby={previewHeadingId}
+          onCancel={(event) => {
+            event.preventDefault()
+            setPreviewCard(null)
+          }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setPreviewCard(null)
+          }}
         >
-          {deck[section].map((card, index) => (
-            <div className={`deck-row kind-${cardKind(card)}`} key={`${card.id}-${index}`}>
-              <span className="deck-row-index">{String(index + 1).padStart(2, '0')}</span>
-              <span className="deck-row-name">
-                {card.name}
-                <small>{card.type}{card.tcgBanStatus ? ` · TCG ${card.tcgBanStatus}` : ''}</small>
-              </span>
-              {card.attack !== undefined && <span className="deck-row-stat">{card.attack} / {card.defense ?? '—'}</span>}
-              <button
-                type="button"
-                className="icon-button remove-button"
-                aria-label={`Remove ${card.name} from the ${section} deck`}
-                onClick={() => removeCard(index)}
-              >
-                <Minus aria-hidden="true" size={18} weight="bold" />
-              </button>
-            </div>
-          ))}
-          {deck[section].length === 0 && (
-            <div className="empty-state">
-              <span className="empty-icon" aria-hidden="true"><Plus size={28} /></span>
-              <p>This section is empty.</p>
-              <span>Search for cards and use the add button to put them here.</span>
-            </div>
-          )}
-        </div>
-        <div className="deck-footer">
-          <span>{deck.main.length} main · {deck.extra.length} extra · {deck.side.length} side</span>
-          <button
-            type="button"
-            className="button button-primary duel-button"
-            disabled={!canDuel}
-            onClick={onStartDuel}
-            aria-describedby={!canDuel ? 'deck-duel-hint' : undefined}
-          >
-            Enter practice duel <ArrowRight aria-hidden="true" size={18} weight="bold" />
-          </button>
-          {!canDuel && <span id="deck-duel-hint" className="sr-only">Fix the deck issues listed above to start a duel.</span>}
-        </div>
-      </section>
+          {preview}
+        </dialog>
+      )}
+
+      <ConfirmDialog
+        open={confirmingDelete}
+        title="Delete this deck?"
+        description={`“${deck.name || 'Untitled deck'}” will be removed from this device. This cannot be undone.`}
+        confirmLabel="Delete deck"
+        tone="danger"
+        onCancel={() => setConfirmingDelete(false)}
+        onConfirm={() => {
+          setConfirmingDelete(false)
+          onDeleteDeck()
+        }}
+      />
     </div>
   )
 }

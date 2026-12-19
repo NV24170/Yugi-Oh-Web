@@ -675,9 +675,19 @@ export function AccountPanel({
           ) : (
             <ol className="leaderboard-list">
               {leaderboard.map((entry) => (
-                <li key={entry.username} className={entry.rank <= 3 ? `top-rank rank-${entry.rank}` : undefined}>
+                <li
+                  key={entry.username}
+                  className={[
+                    entry.rank <= 3 ? `top-rank rank-${entry.rank}` : '',
+                    account?.username === entry.username ? 'is-you' : '',
+                  ].filter(Boolean).join(' ') || undefined}
+                  aria-current={account?.username === entry.username ? 'true' : undefined}
+                >
                   <span className="leaderboard-rank">{entry.rank}</span>
-                  <strong>{entry.username}</strong>
+                  <strong>
+                    {entry.username}
+                    {account?.username === entry.username && <span className="badge badge-primary you-badge">You</span>}
+                  </strong>
                   <span className="leaderboard-record">
                     {entry.wins}<small>W</small> {entry.losses}<small>L</small> {entry.draws}<small>D</small>
                   </span>
