@@ -385,6 +385,8 @@ function App() {
         .from('saved_replays')
         .select('replay_id, replay_json')
         .eq('owner_id', ownerId)
+        .order('completed_at', { ascending: false })
+        .limit(5)
       if (loadError) throw loadError
       const merged = new Map<string, DuelReplay>()
       for (const row of remoteRows ?? []) {
@@ -412,6 +414,16 @@ function App() {
           .from('saved_replays')
           .upsert(rows, { onConflict: 'owner_id,replay_id'})
         if (saveError) throw saveError
+      }
+      if (mergedReplays.length === 5) {
+        // Accounts keep their newest 5 replays, as server-stored accounts do. Only rows older
+        // than every kept replay are removed, so a newer upload from another device survives.
+        const { error: pruneError } = await supabase
+          .from('saved_replays')
+          .delete()
+          .eq('owner_id', ownerId)
+          .lt('completed_at', new Date(mergedReplays[4].completedAt).toISOString())
+        if (pruneError) throw pruneError
       }
       const localReplays = storeDuelReplays(mergedReplays)
       setReplays(localReplays)
