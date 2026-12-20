@@ -770,7 +770,7 @@ export function DeckBuilder({
 
             <p className="source-note">
               Card names and data provided by <a href="https://ygoprodeck.com/" target="_blank" rel="noreferrer">YGOPRODeck</a>.
-              Results are cached on this device. The card data includes no artwork, so cards show Aegis emblems instead.
+              Results are cached on this device. The card data includes no artwork, so each card shows an original pattern generated from its ID.
             </p>
           </div>
 

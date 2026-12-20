@@ -82,6 +82,21 @@
   box-shadow: var(--shadow-sm);
 }
 
+/* Generated art fills the emblem window behind the type icon. */
+.card-emblem .card-art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  filter: none;
+}
+
+.card-art-gold { color: var(--color-gold); }
+.card-art-attribute { color: var(--attr-mix); }
+.card-art-ivory { color: var(--color-ivory); }
+.card-art-shade { color: var(--color-background-deep); }
+
 .card-thumb .card-emblem {
   width: 100%;
   height: 100%;
