@@ -46,7 +46,8 @@ import {
   Wind,
   type Icon,
 } from '@phosphor-icons/react'
-import { createElement } from 'react'
+import { createElement, useMemo } from 'react'
+import { cardArt } from '../domain/card-art.ts'
 import type { CardDefinition } from '../domain/cards.ts'
 import { attributeKey, cardKind, levelLabel, type CardKind } from '../domain/presentation.ts'
 
@@ -104,6 +105,34 @@ const ATTRIBUTE_ICONS = new Map<string, Icon>([
   ['DIVINE', StarFour],
 ])
 
+/** The card's own generated sigil, tinted by its attribute. */
+function CardArt({ id }: { id: number }) {
+  const art = useMemo(() => cardArt(id), [id])
+  return (
+    <svg
+      className="card-art"
+      viewBox="0 0 200 200"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+      style={{
+        backgroundImage: `radial-gradient(circle at ${art.glow.x}% ${art.glow.y}%, color-mix(in srgb, var(--attr-mix) 40%, transparent), transparent 70%)`,
+      }}
+    >
+      {art.strokes.map((stroke, index) => (
+        <path
+          key={index}
+          d={stroke.d}
+          className={`card-art-${stroke.tone}`}
+          fill={stroke.fill ? 'currentColor' : 'none'}
+          stroke={stroke.fill ? 'none' : 'currentColor'}
+          strokeWidth={stroke.fill ? undefined : stroke.width}
+          opacity={stroke.opacity}
+        />
+      ))}
+    </svg>
+  )
+}
+
 /**
  * The original Aegis card emblem: an attribute-tinted window with an icon for the card's
  * monster type (or Spell/Trap property). Card artwork is not part of the card data, so this
@@ -114,6 +143,7 @@ export function CardEmblem({ card, size = 36 }: { card: CardDefinition; size?: n
   const glyph = RACE_ICONS.get(card.race ?? '') ?? KIND_ICONS[kind]
   return (
     <span className={`card-emblem kind-${kind}`} data-attribute={attributeKey(card)} aria-hidden="true">
+      <CardArt id={card.id} />
       {createElement(glyph, { size, weight: 'duotone' })}
     </span>
   )
@@ -157,7 +187,7 @@ export function CardFace({ card, headingId }: { card: CardDefinition; headingId:
       <div className="card-face-art">
         <CardEmblem card={card} size={72} />
         <span className="card-face-art-note">
-          <ImageBroken aria-hidden="true" size={14} /> Artwork not in card data
+          <ImageBroken aria-hidden="true" size={14} /> Generated pattern · no official art
         </span>
       </div>
       <p className="card-face-type">{card.race ? `${card.type} · ${card.race}` : card.type}</p>
