@@ -89,6 +89,9 @@ const WAITING_ROOM_TTL_MS = 10 * 60 * 1000
 const FINISHED_ROOM_TTL_MS = 10 * 60 * 1000
 const MAX_ACTIVE_ROOMS = 1000
 const MAX_QUEUED_PLAYERS = 2000
+/** Messages one connection may send per window; floods are refused, then disconnected. */
+const MESSAGE_LIMIT = 30
+const MESSAGE_WINDOW_MS = 10_000
 const MAX_SPECTATORS_PER_ROOM = 50
 const MAX_ACTIVE_SPECTATORS = 2000
 const MATCHMAKING_QUEUE_TTL_MS = 2 * 60 * 1000
@@ -221,6 +224,7 @@ export class OnlineRooms {
   private readonly matchmakingQueue = new Map<WebSocket, QueueEntry>()
   private readonly bindings = new Map<WebSocket, SocketBinding>()
   private readonly spectators = new Map<WebSocket, string>()
+  private readonly messageWindows = new WeakMap<WebSocket, { count: number; resetAt: number }>()
   private readonly pendingSockets = new Set<WebSocket>()
   private readonly identities = new Map<WebSocket, PlayerIdentity>()
   private readonly resolveCanonicalDeck: (deck: Deck) => Promise<Deck>
@@ -253,6 +257,22 @@ export class OnlineRooms {
   }
 
   async handleMessage(socket: WebSocket, raw: Buffer | ArrayBuffer | Buffer[]): Promise<void> {
+    const now = Date.now()
+    let window = this.messageWindows.get(socket)
+    if (!window || window.resetAt <= now) {
+      window = { count: 0, resetAt: now + MESSAGE_WINDOW_MS }
+      this.messageWindows.set(socket, window)
+    }
+    window.count += 1
+    if (window.count > MESSAGE_LIMIT * 2) {
+      socket.close(1008, 'Too many messages.')
+      return
+    }
+    if (window.count > MESSAGE_LIMIT) {
+      send(socket, 'duel:error', { message: 'Too many requests. Wait a few seconds and try again.' })
+      return
+    }
+
     let message: IncomingMessage
     try {
       const text = Buffer.isBuffer(raw)

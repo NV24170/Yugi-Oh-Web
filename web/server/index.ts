@@ -402,6 +402,8 @@ async function serveStatic(
     'Content-Length': (await stat(filePath)).size,
     'Content-Type': mimeTypes[extname(filePath)] ?? 'application/octet-stream',
     'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
   })
   const stream = createReadStream(filePath)
   stream.on('error', () => {
@@ -603,7 +605,7 @@ function isMainModule(): boolean {
 if (isMainModule()) {
   const server = createDuelServer()
   const port = await server.listen()
-  console.info(`Aegis Arena server listening on port ${port}.`)
+  console.info(`Aegis Arena server listening on port ${port} (persistence: ${server.persistence}).`)
   // On a redeploy, give results that are still being saved a chance to finish.
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => {

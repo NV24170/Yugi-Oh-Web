@@ -405,6 +405,28 @@ test('reconnect time is one budget per match, so repeated drops cannot stall the
   }
 })
 
+test('a connection that floods messages is refused and then disconnected', async () => {
+  const { app, port } = await openServer()
+  let socket: WebSocket | null = null
+  try {
+    socket = await connect(port)
+    const errors: string[] = []
+    socket.on('message', (data) => {
+      const message = JSON.parse(data.toString()) as { type: string; payload: { message?: string } }
+      if (message.type === 'duel:error') errors.push(String(message.payload.message))
+    })
+    const closed = new Promise<number>((resolveClose) => socket?.once('close', resolveClose))
+    for (let index = 0; index < 61; index += 1) {
+      socket.send(JSON.stringify({ type: 'room:spectate', payload: { code: 'ZZZZZZ' } }))
+    }
+    assert.equal(await closed, 1008)
+    assert.ok(errors.some((message) => /Too many requests/.test(message)))
+  } finally {
+    socket?.terminate()
+    await app.close()
+  }
+})
+
 test('room creation stores resolver-provided canonical card definitions', async () => {
   const canonicalById = new Map(cardList.map((card) => [card.id, card]))
   const { app, port } = await openServer(async (deck) => ({
