@@ -128,7 +128,10 @@
 }
 
 .card-face-attribute {
+  display: inline-flex;
   flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
   padding: 2px 8px;
   border: 1px solid color-mix(in srgb, var(--attr) 55%, transparent);
   border-radius: var(--radius-pill);
