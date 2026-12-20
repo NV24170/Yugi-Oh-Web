@@ -35,11 +35,12 @@ interface FakeSupabaseState {
   profileError?: { message: string }
   rpcCalls: Record<string, unknown>[]
   getUserCalls: number
+  ratings?: Record<string, number>
 }
 
 function createFakeSupabase(state: FakeSupabaseState): SupabaseClient {
   const users = new Map([PLAYER_ONE, PLAYER_TWO].map((player) => [player.token, player]))
-  const ratings: Record<string, number> = { [PLAYER_ONE.id]: 1040, [PLAYER_TWO.id]: 990 }
+  const ratings: Record<string, number> = state.ratings ?? { [PLAYER_ONE.id]: 1040, [PLAYER_TWO.id]: 990 }
 
   function resolveQuery(query: { table: string; filters: [string, unknown][] }) {
     if (query.table === 'online_standings') {
@@ -155,7 +156,7 @@ function nextMessage(socket: WebSocket, type: string): Promise<Record<string, un
 
 async function startSupabaseServer(
   state: FakeSupabaseState,
-  extra: { databasePath?: string; matchRetryDelaysMs?: number[] } = {},
+  extra: { databasePath?: string; matchRetryDelaysMs?: number[]; matchmakingSweepMs?: number } = {},
 ) {
   const app = createDuelServer({
     staticRoot: null,
@@ -163,6 +164,7 @@ async function startSupabaseServer(
     databasePath: extra.databasePath ?? ':memory:',
     supabase: new SupabaseIntegration({ client: createFakeSupabase(state) }),
     matchRetryDelaysMs: extra.matchRetryDelaysMs ?? [0, 0],
+    matchmakingSweepMs: extra.matchmakingSweepMs,
   })
   const port = await app.listen(0, '127.0.0.1')
   return { app, port, baseUrl: `http://127.0.0.1:${port}` }
@@ -512,6 +514,31 @@ test('ranked results between two accounts carry both opponent IDs so they are ra
     assert.equal(byPlayer[PLAYER_TWO.id].p_opponent_id, PLAYER_ONE.id)
     assert.equal(byPlayer[PLAYER_ONE.id].p_match_id, byPlayer[PLAYER_TWO.id].p_match_id)
   } finally {
+    for (const socket of sockets) socket.terminate()
+    await app.close()
+  }
+})
+
+test('queued ranked players are paired once their widening rating windows overlap', async () => {
+  const state = newFakeState({ ratings: { [PLAYER_ONE.id]: 1000, [PLAYER_TWO.id]: 1600 } })
+  const { app, port } = await startSupabaseServer(state, { matchmakingSweepMs: 25 })
+  const sockets: WebSocket[] = []
+  const realNow = Date.now
+  try {
+    const first = await connect(port, PLAYER_ONE.token)
+    const second = await connect(port, PLAYER_TWO.token)
+    sockets.push(first, second)
+    for (const [socket, name] of [[first, 'First'], [second, 'Second']] as const) {
+      const queued = nextMessage(socket, 'matchmaking:queued')
+      socket.send(JSON.stringify({ type: 'matchmaking:join', payload: { deck: createTestDeck(name), mode: 'ranked' } }))
+      await queued
+    }
+    // 600 points apart: no match until a minute of waiting widens the window to 750.
+    const joined = nextMessage(first, 'room:joined')
+    Date.now = () => realNow() + 60_000
+    assert.equal(typeof (await joined).code, 'string')
+  } finally {
+    Date.now = realNow
     for (const socket of sockets) socket.terminate()
     await app.close()
   }

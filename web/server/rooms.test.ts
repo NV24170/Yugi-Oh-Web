@@ -122,11 +122,13 @@ function nextExpiredDuel(socket: WebSocket): Promise<{ state: DuelState; turnRem
 async function openServer(
   resolveDeck: (deck: Deck) => Promise<Deck> = async (deck) => deck,
   turnDurationMs?: number,
+  reconnectGraceMs?: number,
 ) {
   const app = createDuelServer({
     staticRoot: null,
     resolveDeck,
     turnDurationMs,
+    reconnectGraceMs,
     databasePath: ':memory:',
     // SQLite-mode tests must not pick up Supabase settings from the developer's shell.
     supabase: new SupabaseIntegration({ client: null }),
@@ -357,6 +359,46 @@ test('the turn clock pauses while a player reconnects and resumes with remaining
 
     const expiredState = await expiredPromise
     assert.equal(expiredState.state.winner, activeSeat === 0 ? 1 : 0)
+  } finally {
+    stopSockets(sockets)
+    await app.close()
+  }
+})
+
+test('reconnect time is one budget per match, so repeated drops cannot stall the duel', async () => {
+  const { app, port } = await openServer(async (deck) => deck, 60_000, 500)
+  const sockets: WebSocket[] = []
+  try {
+    const first = await connect(port)
+    sockets.push(first)
+    const createdPromise = nextMessage(first, 'room:created')
+    first.send(JSON.stringify({ type: 'room:create', payload: { deck: createTestDeck('First') } }))
+    const created = await createdPromise
+    const second = await connect(port)
+    sockets.push(second)
+    const joinedPromise = nextMessage(second, 'room:joined')
+    const startedPromise = nextMessage(first, 'duel:state')
+    second.send(JSON.stringify({ type: 'room:join', payload: { code: created.code, deck: createTestDeck('Second') } }))
+    const joined = await joinedPromise
+    await startedPromise
+
+    // The first drop spends about 300 ms of the 500 ms budget.
+    const firstDrop = nextMessage(first, 'room:opponent-disconnected')
+    second.close()
+    await firstDrop
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 300))
+    const resumer = await connect(port)
+    sockets.push(resumer)
+    const resumed = nextMessage(resumer, 'room:resumed')
+    resumer.send(JSON.stringify({ type: 'room:resume', payload: { code: created.code, token: joined.token } }))
+    await resumed
+
+    // The second drop gets only what is left, not a fresh 500 ms.
+    const closed = nextMessage(first, 'room:closed')
+    const droppedAt = Date.now()
+    resumer.close()
+    assert.match(String((await closed).reason), /did not reconnect in time/)
+    assert.ok(Date.now() - droppedAt < 400, 'the forfeit used the remaining budget')
   } finally {
     stopSockets(sockets)
     await app.close()

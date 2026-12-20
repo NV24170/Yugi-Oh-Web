@@ -37,6 +37,15 @@ interface Seat {
   identity: PlayerIdentity | null
   socket: WebSocket | null
   disconnectTimer: NodeJS.Timeout | null
+  /** Reconnect time left for the whole match, so repeated drops cannot stall the clock forever. */
+  disconnectBudgetMs: number
+  disconnectedAt: number | null
+}
+
+/** Timings that tests shorten; production uses the defaults. */
+export interface OnlineRoomsTimings {
+  reconnectGraceMs?: number
+  matchmakingSweepMs?: number
 }
 
 /** How a room was made: only ranked rooms can change ratings. */
@@ -83,6 +92,8 @@ const MAX_QUEUED_PLAYERS = 2000
 const MAX_SPECTATORS_PER_ROOM = 50
 const MAX_ACTIVE_SPECTATORS = 2000
 const MATCHMAKING_QUEUE_TTL_MS = 2 * 60 * 1000
+/** How often queued players are re-paired as their ranked rating windows widen. */
+const MATCHMAKING_SWEEP_MS = 5_000
 const DEFAULT_TURN_DURATION_MS = 5 * 60 * 1000
 
 const hiddenDefinition: CardDefinition = {
@@ -216,11 +227,14 @@ export class OnlineRooms {
   private readonly turnDurationMs: number
   private readonly persistMatch: PersistMatch
   private readonly pendingSaves = new Set<Promise<void>>()
+  private readonly reconnectGraceMs: number
+  private readonly matchmakingSweep: NodeJS.Timeout
 
   constructor(
     resolveCanonicalDeck: (deck: Deck) => Promise<Deck> = resolveTcgDeck,
     turnDurationMs = DEFAULT_TURN_DURATION_MS,
     persistMatch: PersistMatch = () => {},
+    { reconnectGraceMs = RECONNECT_GRACE_MS, matchmakingSweepMs = MATCHMAKING_SWEEP_MS }: OnlineRoomsTimings = {},
   ) {
     if (!Number.isSafeInteger(turnDurationMs) || turnDurationMs < 1) {
       throw new Error('Turn duration must be a positive safe integer.')
@@ -228,6 +242,9 @@ export class OnlineRooms {
     this.resolveCanonicalDeck = resolveCanonicalDeck
     this.turnDurationMs = turnDurationMs
     this.persistMatch = persistMatch
+    this.reconnectGraceMs = reconnectGraceMs
+    this.matchmakingSweep = setInterval(() => this.sweepMatchmaking(), matchmakingSweepMs)
+    this.matchmakingSweep.unref()
   }
 
   setSocketIdentity(socket: WebSocket, identity: PlayerIdentity | null): void {
@@ -313,12 +330,16 @@ export class OnlineRooms {
     if (!room || !seat || seat.socket !== socket) return
 
     seat.socket = null
+    seat.disconnectedAt = Date.now()
     this.pauseTurnClock(room)
     send(this.otherSeat(room, binding.seat)?.socket ?? null, 'room:opponent-disconnected', {
-      reconnectGraceSeconds: RECONNECT_GRACE_MS / 1000,
+      reconnectGraceSeconds: Math.ceil(seat.disconnectBudgetMs / 1000),
     })
     this.broadcastState(room)
-    seat.disconnectTimer = setTimeout(() => this.expireDisconnectedSeat(room, binding.seat), RECONNECT_GRACE_MS)
+    seat.disconnectTimer = setTimeout(
+      () => this.expireDisconnectedSeat(room, binding.seat),
+      seat.disconnectBudgetMs,
+    )
   }
 
   /** Waits for results that are still being saved, for at most `timeoutMs`. */
@@ -333,6 +354,7 @@ export class OnlineRooms {
   }
 
   dispose(): void {
+    clearInterval(this.matchmakingSweep)
     for (const room of this.rooms.values()) {
       clearTimeout(room.waitingTimer ?? undefined)
       clearTimeout(room.cleanupTimer ?? undefined)
@@ -368,6 +390,8 @@ export class OnlineRooms {
       identity: this.identities.get(socket) ?? null,
       socket,
       disconnectTimer: null,
+      disconnectBudgetMs: this.reconnectGraceMs,
+      disconnectedAt: null,
     }
     const room: Room = {
       code,
@@ -414,6 +438,8 @@ export class OnlineRooms {
       identity: this.identities.get(socket) ?? null,
       socket,
       disconnectTimer: null,
+      disconnectBudgetMs: this.reconnectGraceMs,
+      disconnectedAt: null,
     }
     room.seats[1] = secondSeat
     clearTimeout(room.waitingTimer ?? undefined)
@@ -455,15 +481,7 @@ export class OnlineRooms {
       throw new Error('Sign in before joining ranked matchmaking.')
     }
     const rating = mode === 'ranked' ? identity?.rating ?? 1000 : 1000
-    const opponent = [...this.matchmakingQueue.entries()].find(
-      ([candidate, entry]) => {
-        if (candidate.readyState !== 1 || entry.mode !== mode) return false
-        if (mode === 'casual') return true
-        const elapsedSeconds = (Date.now() - entry.queuedAt) / 1000
-        const searchWindow = Math.min(1000, 250 + Math.floor(elapsedSeconds / 15) * 125)
-        return Math.abs(entry.rating - rating) <= searchWindow
-      },
-    )
+    const opponent = this.findQueuedOpponent(socket, mode, rating)
     if (opponent) {
       const [opponentSocket, opponentEntry] = opponent
       this.removeQueuedSocket(opponentSocket)
@@ -491,6 +509,39 @@ export class OnlineRooms {
     })
   }
 
+  /** A queued opponent for this mode whose ranked rating window, widening while it waits, fits. */
+  private findQueuedOpponent(
+    socket: WebSocket,
+    mode: 'casual' | 'ranked',
+    rating: number,
+  ): [WebSocket, QueueEntry] | undefined {
+    return [...this.matchmakingQueue.entries()].find(([candidate, entry]) => {
+      if (candidate === socket || candidate.readyState !== 1 || entry.mode !== mode) return false
+      if (mode === 'casual') return true
+      const elapsedSeconds = (Date.now() - entry.queuedAt) / 1000
+      const searchWindow = Math.min(1000, 250 + Math.floor(elapsedSeconds / 15) * 125)
+      return Math.abs(entry.rating - rating) <= searchWindow
+    })
+  }
+
+  /** Pairs players who were already queued once their widening windows overlap. */
+  private sweepMatchmaking(): void {
+    const queued = [...this.matchmakingQueue.entries()].sort(([, a], [, b]) => a.queuedAt - b.queuedAt)
+    for (const [socket, entry] of queued) {
+      if (!this.matchmakingQueue.has(socket) || this.rooms.size >= MAX_ACTIVE_ROOMS) continue
+      const opponent = this.findQueuedOpponent(socket, entry.mode, entry.rating)
+      if (!opponent) continue
+      const [opponentSocket, opponentEntry] = opponent
+      try {
+        this.removeQueuedSocket(socket)
+        this.removeQueuedSocket(opponentSocket)
+        this.createMatchedRoom(socket, entry.deck, opponentSocket, opponentEntry.deck, entry.mode)
+      } catch (error) {
+        console.error('Could not start a matched duel:', error)
+      }
+    }
+  }
+
   private createMatchedRoom(
     firstSocket: WebSocket,
     firstDeck: Deck,
@@ -512,6 +563,8 @@ export class OnlineRooms {
       identity: this.identities.get(firstSocket) ?? null,
       socket: firstSocket,
       disconnectTimer: null,
+      disconnectBudgetMs: this.reconnectGraceMs,
+      disconnectedAt: null,
     }
     const secondSeat: Seat = {
       token: makeToken(),
@@ -519,6 +572,8 @@ export class OnlineRooms {
       identity: this.identities.get(secondSocket) ?? null,
       socket: secondSocket,
       disconnectTimer: null,
+      disconnectBudgetMs: this.reconnectGraceMs,
+      disconnectedAt: null,
     }
     const state = createDuel(firstDeck, secondDeck)
     state.players[0].name = firstSeat.identity?.username ?? 'Duelist 1'
@@ -595,6 +650,10 @@ export class OnlineRooms {
     if (!seat.identity && identity) seat.identity = identity
     clearTimeout(seat.disconnectTimer ?? undefined)
     seat.disconnectTimer = null
+    if (seat.disconnectedAt !== null) {
+      seat.disconnectBudgetMs = Math.max(0, seat.disconnectBudgetMs - (Date.now() - seat.disconnectedAt))
+      seat.disconnectedAt = null
+    }
     seat.socket = socket
     this.bindings.set(socket, { code, seat: playerId })
     send(socket, 'room:resumed', {

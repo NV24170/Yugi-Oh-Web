@@ -21,6 +21,10 @@ interface ServerOptions {
   supabase?: SupabaseIntegration
   /** Delays between attempts to save a verified online result to Supabase. */
   matchRetryDelaysMs?: readonly number[]
+  /** Reconnect time each player has for a whole match. */
+  reconnectGraceMs?: number
+  /** How often queued players are re-paired. */
+  matchmakingSweepMs?: number
 }
 
 /**
@@ -458,6 +462,7 @@ export function createDuelServer(options: ServerOptions = {}): DuelServer {
       }
       accounts?.recordOnlineMatch(accountId, match, context.rated)
     },
+    { reconnectGraceMs: options.reconnectGraceMs, matchmakingSweepMs: options.matchmakingSweepMs },
   )
   const websocketServer = new WebSocketServer({
     noServer: true,
