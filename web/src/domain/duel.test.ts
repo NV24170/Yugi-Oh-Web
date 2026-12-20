@@ -149,6 +149,19 @@ test('either player can surrender during any turn and awards victory to the othe
   assert.throws(() => surrender(ended, 0), /duel has ended/)
 })
 
+test('the log speaks to the solo player as "You" and names the AI', () => {
+  const state = createDuel(makeDeck(), makeDeck(), () => 0.5)
+  const aiTurn = endTurn(advanceToEnd(state))
+  assert.ok(aiTurn.logs.includes('You enter the End Phase.'))
+  assert.ok(aiTurn.logs.includes("Training AI's turn begins."))
+  assert.ok(aiTurn.logs.includes('Training AI draws a card.'))
+  const playerTurn = endTurn(advanceToEnd(aiTurn))
+  assert.ok(playerTurn.logs.includes('Your turn begins.'))
+  assert.ok(playerTurn.logs.includes('You draw a card.'))
+  assert.equal(surrender(state, 0).logs[0], 'You surrender.')
+  assert.equal(surrender(state, 1).logs[0], 'Training AI surrenders.')
+})
+
 test('the first player is selected randomly and skips the opening Battle Phase', () => {
   const state = createDuel(makeDeck(), makeDeck(), () => 0.9)
   assert.equal(state.firstPlayer, 1)
