@@ -57,12 +57,46 @@ import aegisLogoUrl from './assets/svg/aegis-logo.svg'
 import avatarFrameUrl from './assets/svg/avatar-frame-aegis.svg'
 import { getSupabaseApiBaseUrl } from './domain/supabase.ts'
 import { supabase } from './domain/supabase.ts'
-import deckIconUrl from './assets/svg/icon-deck.svg'
-import playIconUrl from './assets/svg/icon-play.svg'
-import onlineIconUrl from './assets/svg/icon-online.svg'
-import profileIconUrl from './assets/svg/icon-profile.svg'
+import { formatRelativeTime, recentDecks, summarizeMatches } from './domain/presentation.ts'
+import {
+  ArrowRight,
+  Cards,
+  CaretLeft,
+  CaretRight,
+  ChartBar,
+  CheckCircle,
+  Circle,
+  ClockCounterClockwise,
+  Globe,
+  House,
+  Info,
+  Pause,
+  PencilSimple,
+  Play,
+  Robot,
+  Sword,
+  UserCircle,
+  WarningCircle,
+  X,
+  type Icon,
+} from '@phosphor-icons/react'
+
+interface Toast {
+  id: number
+  tone: 'success' | 'info'
+  message: string
+}
+
+const TOAST_DURATION_MS = 4000
+const REPLAY_STEP_MS = 900
 
 type View = 'home' | 'decks' | 'duel' | 'online' | 'replay' | 'account'
+
+/** Views that can be opened from a URL such as #/decks. Replays need in-memory state, so they are not linkable. */
+function viewFromHash(hash: string): View {
+  const name = hash.replace(/^#\/?/, '')
+  return name === 'decks' || name === 'duel' || name === 'online' || name === 'account' ? name : 'home'
+}
 
 function isPracticeDeck(deck: Deck): boolean {
   return validateDeck(deck).length === 0 && getDuelSupportIssues(deck).length === 0
@@ -70,6 +104,12 @@ function isPracticeDeck(deck: Deck): boolean {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
+}
+
+const OUTCOME_PLURALS = { win: 'wins', loss: 'losses', draw: 'draws' } as const
+
+function outcomeLabel(outcome: MatchRecord['outcome'], count: number): string {
+  return count === 1 ? outcome : OUTCOME_PLURALS[outcome]
 }
 
 function isAiDifficulty(value: string): value is AiDifficulty {
@@ -101,7 +141,7 @@ function App() {
     }
     return { decks, matchHistory, replays, error: errors.join(' ') }
   })
-  const [view, setView] = useState<View>('home')
+  const [view, setViewState] = useState<View>(() => viewFromHash(window.location.hash))
   const [account, setAccount] = useState<AccountInfo | null>(null)
   const [aiDifficulty, setAiDifficulty] = useState<AiDifficulty>('intermediate')
   const [decks, setDecks] = useState<Deck[]>(initialStorage.decks)
@@ -121,6 +161,57 @@ function App() {
     deckName: string
   } | null>(null)
   const soloReplayStates = useRef<DuelState[]>([])
+  const [replayPlaying, setReplayPlaying] = useState(false)
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const nextToastId = useRef(0)
+
+  const mainRef = useRef<HTMLElement>(null)
+
+  /** Brief, polite confirmation that never takes focus. Errors keep using the persistent alert. */
+  const showToast = useCallback((message: string, tone: Toast['tone'] = 'success') => {
+    nextToastId.current += 1
+    const id = nextToastId.current
+    setToasts((current) => [...current.slice(-2), { id, tone, message }])
+    window.setTimeout(() => {
+      setToasts((current) => current.filter((toast) => toast.id !== id))
+    }, TOAST_DURATION_MS)
+  }, [])
+
+  const replayLastIndex = activeReplay ? activeReplay.states.length - 1 : 0
+  const replayAtEnd = replayIndex >= replayLastIndex
+  const replayIsPlaying = replayPlaying && !replayAtEnd
+
+  // Replay autoplay advances one recorded state at a time and stops on the last one.
+  useEffect(() => {
+    if (!replayIsPlaying) return
+    const timer = window.setTimeout(() => {
+      setReplayIndex((index) => Math.min(index + 1, replayLastIndex))
+    }, REPLAY_STEP_MS)
+    return () => window.clearTimeout(timer)
+  }, [replayIsPlaying, replayIndex, replayLastIndex])
+  const lastView = useRef(view)
+
+  /** Changes the screen and records it in browser history so Back and links work. */
+  const navigate = useCallback((next: View) => {
+    setViewState(next)
+    const hash = next === 'home' ? '#/' : `#/${next}`
+    if (window.location.hash !== hash) window.history.pushState(null, '', hash)
+  }, [])
+
+  useEffect(() => {
+    function handlePopState() {
+      setViewState(viewFromHash(window.location.hash))
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  useEffect(() => {
+    if (lastView.current === view) return
+    lastView.current = view
+    window.scrollTo({ top: 0 })
+    mainRef.current?.focus({ preventScroll: true })
+  }, [view])
 
   const activeDeck = useMemo(
     () => decks.find((deck) => deck.id === selectedDeckId) ?? decks[0],
@@ -130,7 +221,8 @@ function App() {
   function openReplay(replay: DuelReplay) {
     setActiveReplay(replay)
     setReplayIndex(0)
-    setView('replay')
+    setReplayPlaying(false)
+    navigate('replay')
     setActionError('')
   }
 
@@ -178,14 +270,17 @@ function App() {
     })
   }, [duel, handleMatchComplete, handleReplayComplete])
 
-  function persistDeckChanges(nextDecks: Deck[], nextSelectedId?: string) {
+  /** Saves decks to this device. Returns false, leaving the previous decks in place, when storage fails. */
+  function persistDeckChanges(nextDecks: Deck[], nextSelectedId?: string): boolean {
     try {
       storeDecks(nextDecks)
       setDecks(nextDecks)
       if (nextSelectedId) setSelectedDeckId(nextSelectedId)
       setActionError('')
+      return true
     } catch (error) {
       setActionError(`Could not save your deck: ${errorMessage(error)}`)
+      return false
     }
   }
 
@@ -498,7 +593,8 @@ function App() {
       setDecks(nextDecks)
       setSelectedDeckId(practiceDeck.id)
       setSearchResults(cards)
-      setView('decks')
+      navigate('decks')
+      showToast(`Built “${practiceDeck.name}” with ${practiceDeck.main.length} cards.`)
     } catch (error) {
       setActionError(`Could not build a practice deck: ${errorMessage(error)}`)
     } finally {
@@ -515,13 +611,13 @@ function App() {
   function createDeck() {
     const deck = createEmptyDeck()
     persistDeckChanges([...decks, deck], deck.id)
-    setView('decks')
+    navigate('decks')
   }
 
   function deleteActiveDeck() {
     if (!activeDeck || decks.length < 2) return
     const nextDecks = decks.filter((deck) => deck.id !== activeDeck.id)
-    persistDeckChanges(nextDecks, nextDecks[0].id)
+    if (persistDeckChanges(nextDecks, nextDecks[0].id)) showToast(`Deleted “${activeDeck.name}”.`, 'info')
   }
 
   async function importDeck(file: File) {
@@ -541,8 +637,11 @@ function App() {
       } else {
         imported = parseDeckFile(contents)
       }
-      persistDeckChanges([...decks, imported], imported.id)
-      setView('decks')
+      if (persistDeckChanges([...decks, imported], imported.id)) {
+        const total = imported.main.length + imported.extra.length + imported.side.length
+        showToast(`Imported “${imported.name}” with ${total} card${total === 1 ? '' : 's'}.`)
+      }
+      navigate('decks')
     } catch (error) {
       setActionError(errorMessage(error))
     }
@@ -564,11 +663,16 @@ function App() {
         soloReplayStates.current = appendReplayState(soloReplayStates.current, nextDuel)
       }
       setDuel(nextDuel)
-      setView('duel')
+      navigate('duel')
       setActionError('')
     } catch (error) {
       setActionError(errorMessage(error))
     }
+  }
+
+  function openSoloDuel() {
+    if (!duel && activeDeck && isPracticeDeck(activeDeck)) startDuel()
+    else navigate('duel')
   }
 
   function updateDuel(action: (current: DuelState) => DuelState) {
@@ -591,68 +695,122 @@ function App() {
     })
   }
 
+  const deckReady = activeDeck ? isPracticeDeck(activeDeck) : false
+  const duelInProgress = duel !== null && !duel.gameOver
+  const matchSummary = summarizeMatches(matchHistory)
+  const latestDecks = recentDecks(decks, 4)
+  const navItems: { view: Exclude<View, 'replay'>; label: string; Icon: Icon }[] = [
+    { view: 'home', label: 'Overview', Icon: House },
+    { view: 'decks', label: 'Deck Studio', Icon: Cards },
+    { view: 'duel', label: 'Solo Duel', Icon: Sword },
+    { view: 'online', label: 'Online', Icon: Globe },
+    { view: 'account', label: 'Account', Icon: UserCircle },
+  ]
+
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <a className="brand" href="#" onClick={(event) => {
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(event) => {
           event.preventDefault()
-          setView('home')
-        }}>
-          <img className="brand-logo" src={aegisLogoUrl} alt="Aegis Arena" />
-        </a>
-        <nav className="main-nav" aria-label="Main navigation">
-          <button type="button" className={view === 'home' ? 'nav-active' : ''} onClick={() => setView('home')}><span>Overview</span></button>
-          <button type="button" className={view === 'decks' ? 'nav-active' : ''} onClick={() => setView('decks')}><img src={deckIconUrl} alt="" /> <span>Deck Studio</span></button>
-          <button type="button" className={view === 'account' ? 'nav-active' : ''} onClick={() => setView('account')}>
-            <img src={profileIconUrl} alt="" /> <span>{account?.username ?? 'Account'}</span>
-          </button>
+          mainRef.current?.focus()
+        }}
+      >
+        Skip to main content
+      </a>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <a className="brand" href="#/" onClick={(event) => {
+            event.preventDefault()
+            navigate('home')
+          }}>
+            <img className="brand-logo" src={aegisLogoUrl} alt="Aegis Arena home" width={168} height={44} />
+          </a>
+          <nav className="main-nav" aria-label="Main navigation">
+            {navItems.map(({ view: itemView, label, Icon: ItemIcon }) => (
+              <button
+                key={itemView}
+                type="button"
+                className={view === itemView ? 'nav-active' : ''}
+                aria-current={view === itemView ? 'page' : undefined}
+                onClick={() => {
+                  if (itemView === 'duel') openSoloDuel()
+                  else navigate(itemView)
+                }}
+              >
+                <ItemIcon aria-hidden="true" size={22} weight={view === itemView ? 'fill' : 'regular'} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
           <button
             type="button"
-            className={view === 'duel' ? 'nav-active' : ''}
-            onClick={() => duel ? setView('duel') : startDuel()}
+            className={`profile-chip ${view === 'account' ? 'is-current' : ''}`}
+            onClick={() => navigate('account')}
           >
-            <img src={playIconUrl} alt="" /> <span>Solo Duel</span>
+            <span className="profile-avatar" aria-hidden="true">
+              <span>{account?.username.slice(0, 1).toUpperCase() ?? 'G'}</span>
+              <img src={avatarFrameUrl} alt="" />
+            </span>
+            <span className="profile-name">
+              <strong>{account?.username ?? 'Guest'}</strong>
+              <small>
+                <span className={`profile-dot ${account ? 'is-online' : ''}`} aria-hidden="true" />
+                {account ? 'Signed in' : 'Local profile'}
+              </small>
+            </span>
           </button>
-          <button type="button" className={view === 'online' ? 'nav-active' : ''} onClick={() => setView('online')}><img src={onlineIconUrl} alt="" /> <span>Online</span></button>
-        </nav>
-        <div className="profile-chip">
-          <span className="profile-avatar" aria-hidden="true">
-            <span>{account?.username.slice(0, 1).toUpperCase() ?? 'P'}</span>
-            <img src={avatarFrameUrl} alt="" />
-          </span>
-          <span className="profile-dot" /> {account?.username ?? 'LOCAL PROFILE'}
         </div>
       </header>
 
       {actionError && (
         <div className="app-alert" role="alert">
+          <WarningCircle aria-hidden="true" size={22} weight="fill" />
           <span>{actionError}</span>
-          <button type="button" aria-label="Dismiss error" onClick={() => setActionError('')}>×</button>
+          <button type="button" className="icon-button" aria-label="Dismiss error" onClick={() => setActionError('')}>
+            <X aria-hidden="true" size={18} weight="bold" />
+          </button>
         </div>
       )}
 
-      <main>
+      <main id="main-content" ref={mainRef} tabIndex={-1}>
         {view === 'home' && (
-          <section className="home-page">
-            <div className="hero-panel">
-              <div className="hero-content">
-                <span className="status-label"><i /> EARLY ACCESS · LOCAL BUILD</span>
-                <h1>Outplay.<br /><span>Outthink.</span></h1>
-                <p className="hero-copy">
-                  A new arena for thoughtful duels. Build a deck, learn the board,
-                  and test your lines against a basic rules-driven opponent.
-                </p>
-                <div className="hero-actions">
-                  <button type="button" className="button button-primary hero-cta" onClick={handleBuildPracticeDeck} disabled={searching}>
-                    {searching ? 'Loading card data…' : 'Build a practice deck'}
-                    <span aria-hidden="true">→</span>
-                  </button>
-                  <button type="button" className="button button-outline" onClick={() => setView('decks')}>
-                    Open Deck Studio
-                  </button>
+          <section className="home-page page" aria-labelledby="home-heading">
+            <header className="home-header">
+              <div>
+                <p className="eyebrow">{account ? `Welcome back, ${account.username}` : 'Welcome, duelist'}</p>
+                <h1 id="home-heading">Choose your next duel</h1>
+              </div>
+              <p className="page-lede">
+                Practise against a rules-driven AI or take your deck online. Both modes use Normal Monster rules.
+              </p>
+            </header>
+
+            <div className="play-grid">
+              <article className="play-card play-card-solo" aria-labelledby="play-solo-heading">
+                <div className="play-card-head">
+                  <span className="play-icon" aria-hidden="true"><Robot size={28} weight="duotone" /></span>
+                  <div>
+                    <p className="eyebrow">Practice</p>
+                    <h2 id="play-solo-heading">Solo Duel</h2>
+                  </div>
                 </div>
-                <label className="difficulty-picker">
-                  <span>PRACTICE OPPONENT</span>
+                <p className="play-copy">Summons, battle, Life Points and turn flow against the AI, on this device.</p>
+                <div className="play-deck">
+                  <Cards aria-hidden="true" size={20} />
+                  <span className="play-deck-name">
+                    <small>Selected deck</small>
+                    <strong>{activeDeck?.name ?? 'No deck selected'}</strong>
+                  </span>
+                  <span className={`status-chip ${deckReady ? 'is-ready' : 'is-blocked'}`}>
+                    {deckReady
+                      ? <><CheckCircle aria-hidden="true" size={16} weight="fill" /> Duel-ready</>
+                      : <><Info aria-hidden="true" size={16} weight="fill" /> Not duel-ready</>}
+                  </span>
+                </div>
+                <label className="field difficulty-picker">
+                  <span className="field-label">AI opponent</span>
                   <select
                     value={aiDifficulty}
                     onChange={(event) => {
@@ -663,90 +821,242 @@ function App() {
                     <option value="intermediate">Intermediate · tactical</option>
                     <option value="advanced">Advanced · cautious</option>
                   </select>
-                  <small>Difficulty applies to the Normal Monster practice rules only.</small>
                 </label>
-                <div className="hero-caption"><span>01</span> A focused playable slice — not a full simulator</div>
-              </div>
-              <div className="hero-graphic" aria-hidden="true">
-                <div className="orbit orbit-one" />
-                <div className="orbit orbit-two" />
-                <div className="hero-emblem"><span>✦</span></div>
-                <div className="floating-stat stat-top"><small>DUEL ENGINE</small><b>LOCAL · RULES-DRIVEN</b></div>
-                <div className="floating-stat stat-bottom"><small>SUPPORTED CARDS</small><b>NORMAL MONSTERS</b></div>
-                <div className="graphic-spark spark-one">✦</div>
-                <div className="graphic-spark spark-two">✧</div>
-              </div>
-            </div>
-
-            <div className="overview-strip">
-              <div><span className="strip-number">01</span><strong>Deck Studio</strong><span>Search, build, save, import and export.</span></div>
-              <div><span className="strip-number">02</span><strong>Solo Practice</strong><span>Summons, battle, LP and turn flow.</span></div>
-              <div><span className="strip-number">03</span><strong>Private rooms</strong><span>Real-time, server-validated duels.</span></div>
-            </div>
-
-            <section className="match-history panel" aria-label="Recent match history">
-              <div className="match-history-heading">
-                <div>
-                  <p className="eyebrow">LOCAL PROFILE</p>
-                  <h2>Recent matches</h2>
+                <div className="play-actions">
+                  {duelInProgress ? (
+                    <button type="button" className="button button-primary button-lg" onClick={() => navigate('duel')}>
+                      <Play aria-hidden="true" size={18} weight="fill" /> Resume duel · Turn {duel.turn}
+                    </button>
+                  ) : deckReady ? (
+                    <button type="button" className="button button-primary button-lg" onClick={startDuel}>
+                      <Sword aria-hidden="true" size={18} weight="bold" /> Start solo duel
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="button button-primary button-lg"
+                      onClick={handleBuildPracticeDeck}
+                      disabled={searching}
+                    >
+                      {searching
+                        ? <><span className="spinner" aria-hidden="true" /> Loading card data…</>
+                        : <>Build a practice deck <ArrowRight aria-hidden="true" size={18} weight="bold" /></>}
+                    </button>
+                  )}
+                  <button type="button" className="button button-outline button-lg" onClick={() => navigate('decks')}>
+                    Open Deck Studio
+                  </button>
                 </div>
-                <span>{matchHistory.length} saved</span>
-              </div>
-              {matchHistory.length === 0 ? (
-                <p className="match-history-empty">Completed solo and online matches will appear here on this device.</p>
-              ) : (
-                <ol className="match-history-list">
-                  {matchHistory.slice(0, 8).map((match) => (
-                    <li key={match.id}>
-                      <span className={`match-outcome ${match.outcome}`}>{match.outcome}</span>
-                      <span className="match-opponent">
-                        {match.opponent}
-                        <small>
-                          {match.mode} · Turn {match.turns} ·{' '}
-                          <time dateTime={new Date(match.completedAt).toISOString()}>
-                            {new Date(match.completedAt).toLocaleDateString()}
-                          </time>
-                        </small>
-                      </span>
-                      {replays.find((replay) => replay.id === match.id) ? (
-                        <button
-                          type="button"
-                          className="button button-quiet replay-open-button"
-                          onClick={() => {
-                            const replay = replays.find((item) => item.id === match.id)
-                            if (replay) openReplay(replay)
-                          }}
-                        >
-                          Replay
-                        </button>
-                      ) : <span />}
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </section>
+                {!deckReady && !duelInProgress && (
+                  <p className="field-hint">
+                    Solo duels need 40–60 Normal Monsters and no Extra or Side Deck cards.
+                  </p>
+                )}
+              </article>
 
-            <section className="roadmap-panel">
-              <div>
-                <p className="eyebrow">CURRENT BUILD</p>
-                <h2>Start with the rules. Grow from there.</h2>
-                <p>
-                  This first milestone is an offline-capable deck editor and a constrained
-                  Normal Monster duel mode with private server-hosted rooms. Card effects
-                  remain unsupported. Accounts support deck/history sync, automatic
-                  verified online results, casual standings, and ranked matchmaking.
-                </p>
+              <article className="play-card play-card-online" aria-labelledby="play-online-heading">
+                <div className="play-card-head">
+                  <span className="play-icon" aria-hidden="true"><Globe size={28} weight="duotone" /></span>
+                  <div>
+                    <p className="eyebrow">Multiplayer</p>
+                    <h2 id="play-online-heading">Online Play</h2>
+                  </div>
+                </div>
+                <p className="play-copy">Duel other players. The server validates every move and records verified results.</p>
+                <ul className="play-features">
+                  <li><CheckCircle aria-hidden="true" size={18} weight="fill" /> Casual and ranked matchmaking</li>
+                  <li><CheckCircle aria-hidden="true" size={18} weight="fill" /> Private rooms with a shareable code</li>
+                  <li><CheckCircle aria-hidden="true" size={18} weight="fill" /> Spectate live rooms</li>
+                </ul>
+                <div className="play-actions">
+                  <button type="button" className="button button-gold button-lg" onClick={() => navigate('online')}>
+                    Go online <ArrowRight aria-hidden="true" size={18} weight="bold" />
+                  </button>
+                </div>
+              </article>
+            </div>
+
+            <div className="home-grid">
+              <div className="home-column">
+                <section className="record-panel panel" aria-labelledby="record-heading">
+                  <div className="panel-heading">
+                    <div>
+                      <p className="eyebrow">On this device</p>
+                      <h2 id="record-heading">Your record</h2>
+                    </div>
+                    <ChartBar aria-hidden="true" size={22} />
+                  </div>
+                  {matchSummary.played === 0 ? (
+                    <div className="empty-state compact">
+                      <p>No matches recorded yet. Finish a solo or online duel to start your record.</p>
+                    </div>
+                  ) : (
+                    <>
+                      <dl className="record-stats">
+                        <div><dt>Played</dt><dd>{matchSummary.played}</dd></div>
+                        <div className="is-win"><dt>Wins</dt><dd>{matchSummary.wins}</dd></div>
+                        <div className="is-loss"><dt>Losses</dt><dd>{matchSummary.losses}</dd></div>
+                        <div><dt>Draws</dt><dd>{matchSummary.draws}</dd></div>
+                      </dl>
+                      <div
+                        className="record-bar"
+                        role="img"
+                        aria-label={`${matchSummary.wins} wins, ${matchSummary.losses} losses and ${matchSummary.draws} draws`}
+                      >
+                        {matchSummary.wins > 0 && <i className="is-win" style={{ flexGrow: matchSummary.wins }} />}
+                        {matchSummary.losses > 0 && <i className="is-loss" style={{ flexGrow: matchSummary.losses }} />}
+                        {matchSummary.draws > 0 && <i className="is-draw" style={{ flexGrow: matchSummary.draws }} />}
+                      </div>
+                      <p className="record-foot">
+                        Win rate <b>{matchSummary.winRate}%</b>
+                        {matchSummary.streak && (
+                          <> · Current streak <b>{matchSummary.streak.length} {outcomeLabel(matchSummary.streak.outcome, matchSummary.streak.length)}</b></>
+                        )}
+                      </p>
+                    </>
+                  )}
+                </section>
+
+                <section className="decks-panel panel" aria-labelledby="decks-heading">
+                  <div className="panel-heading">
+                    <div>
+                      <p className="eyebrow">Recently edited</p>
+                      <h2 id="decks-heading">Your decks</h2>
+                    </div>
+                    <span className="count-badge">{decks.length} saved</span>
+                  </div>
+                  <ul className="deck-shortcuts">
+                    {latestDecks.map((deck) => {
+                      const ready = isPracticeDeck(deck)
+                      const selected = deck.id === activeDeck?.id
+                      return (
+                        <li key={deck.id} className={selected ? 'is-selected' : ''}>
+                          <span className="deck-shortcut-name">
+                            <strong>{deck.name}</strong>
+                            <small>
+                              {deck.main.length} main · {deck.extra.length} extra · edited {formatRelativeTime(deck.updatedAt)}
+                            </small>
+                          </span>
+                          <span className="deck-shortcut-tags">
+                            {selected && <span className="badge badge-primary">Selected</span>}
+                            <span className={`status-chip ${ready ? 'is-ready' : 'is-blocked'}`}>
+                              {ready ? 'Duel-ready' : 'Not duel-ready'}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            className="button button-quiet button-sm"
+                            aria-label={`Edit ${deck.name}`}
+                            onClick={() => {
+                              setSelectedDeckId(deck.id)
+                              navigate('decks')
+                            }}
+                          >
+                            <PencilSimple aria-hidden="true" size={16} /> Edit
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  <button type="button" className="button button-quiet button-sm" onClick={createDeck}>
+                    New deck
+                  </button>
+                </section>
               </div>
-              <div className="roadmap-list">
-                <span><i className="roadmap-done" /> Deck building & local saves</span>
-                <span><i className="roadmap-done" /> Normal Monster combat & AI</span>
-                <span><i /> Full effect engine integration</span>
-                <span><i className="roadmap-done" /> Private online rooms & reconnection</span>
-                <span><i className="roadmap-done" /> Accounts & casual online standings</span>
-                <span><i /> Full effect engine integration</span>
-                <span><i className="roadmap-done" /> Ranked matchmaking queue</span>
+
+              <div className="home-column">
+                <section className="match-history panel" aria-labelledby="recent-matches-heading">
+                  <div className="panel-heading">
+                    <div>
+                      <p className="eyebrow">On this device</p>
+                      <h2 id="recent-matches-heading">Recent matches</h2>
+                    </div>
+                    <span className="count-badge">{matchHistory.length} saved</span>
+                  </div>
+                  {matchHistory.length === 0 ? (
+                    <div className="empty-state compact">
+                      <span className="empty-icon" aria-hidden="true"><ClockCounterClockwise size={28} /></span>
+                      <p>Completed solo and online matches will appear here, with replays where they were recorded.</p>
+                    </div>
+                  ) : (
+                    <ol className="match-history-list">
+                      {matchHistory.slice(0, 6).map((match) => {
+                        const replay = replays.find((item) => item.id === match.id)
+                        return (
+                          <li key={match.id}>
+                            <span className={`match-outcome ${match.outcome}`}>{match.outcome}</span>
+                            <span className="match-opponent">
+                              {match.opponent}
+                              <small>
+                                {match.mode === 'online' ? 'Online' : 'Solo'} · Turn {match.turns} ·{' '}
+                                <time
+                                  dateTime={new Date(match.completedAt).toISOString()}
+                                  title={new Date(match.completedAt).toLocaleString()}
+                                >
+                                  {formatRelativeTime(match.completedAt)}
+                                </time>
+                              </small>
+                            </span>
+                            {replay ? (
+                              <button
+                                type="button"
+                                className="button button-quiet button-sm"
+                                aria-label={`Watch replay against ${match.opponent}`}
+                                onClick={() => openReplay(replay)}
+                              >
+                                <Play aria-hidden="true" size={16} weight="fill" /> Replay
+                              </button>
+                            ) : <span className="match-no-replay">No replay</span>}
+                          </li>
+                        )
+                      })}
+                    </ol>
+                  )}
+                </section>
+
+                <section className="profile-panel panel" aria-labelledby="profile-heading">
+                  <div className="profile-panel-body">
+                    <span className="profile-avatar profile-avatar-lg" aria-hidden="true">
+                      <span>{account?.username.slice(0, 1).toUpperCase() ?? 'G'}</span>
+                      <img src={avatarFrameUrl} alt="" />
+                    </span>
+                    <div>
+                      <h2 id="profile-heading">{account?.username ?? 'Guest duelist'}</h2>
+                      <p>
+                        {account
+                          ? 'Signed in. Sync decks, matches and replays from your account.'
+                          : 'Decks and results are saved on this device. Sign in to sync them to your account.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button type="button" className="button button-outline button-sm" onClick={() => navigate('account')}>
+                    <UserCircle aria-hidden="true" size={18} /> {account ? 'Open account' : 'Sign in or register'}
+                  </button>
+                </section>
+
+                <section className="roadmap-panel panel" aria-labelledby="roadmap-heading">
+                  <p className="eyebrow">Current build</p>
+                  <h2 id="roadmap-heading">What’s supported</h2>
+                  <ul className="roadmap-list">
+                    {[
+                      ['Deck building, .ydk import and local saves', true],
+                      ['Normal Monster combat and AI', true],
+                      ['Private online rooms and reconnection', true],
+                      ['Accounts and casual online standings', true],
+                      ['Ranked matchmaking queue', true],
+                      ['Card effects, Spells and Traps', false],
+                    ].map(([label, done]) => (
+                      <li key={String(label)} className={done ? 'roadmap-done' : ''}>
+                        {done
+                          ? <CheckCircle aria-hidden="true" size={18} weight="fill" />
+                          : <Circle aria-hidden="true" size={18} />}
+                        <span>{label}<span className="sr-only">{done ? ' (available)' : ' (not yet supported)'}</span></span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               </div>
-            </section>
+            </div>
           </section>
         )}
 
@@ -794,7 +1104,8 @@ function App() {
             onAdvancePhase={() => updateDuel(advancePhase)}
             onEndTurn={finishUserTurn}
             onSurrender={() => updateDuel((current) => surrender(current, 0))}
-            onExit={() => setView('decks')}
+            onRestart={deckReady ? startDuel : undefined}
+            onExit={() => navigate('decks')}
           />
         )}
 
@@ -802,8 +1113,8 @@ function App() {
           <OnlineDuel
             deck={activeDeck}
             deckName={activeDeck.name}
-            deckIsPlayable={isPracticeDeck(activeDeck)}
-            onOpenDeckStudio={() => setView('decks')}
+            deckIsPlayable={deckReady}
+            onOpenDeckStudio={() => navigate('decks')}
             onMatchComplete={handleMatchComplete}
             onReplayComplete={handleReplayComplete}
           />
@@ -811,34 +1122,63 @@ function App() {
 
         {view === 'replay' && activeReplay && activeReplay.states[replayIndex] && (
           <section className="replay-view">
-            <div className="replay-controls panel">
-              <div>
-                <p className="eyebrow">SAVED DUEL · READ ONLY</p>
-                <strong>{activeReplay.deckName} vs {activeReplay.opponent}</strong>
-                <span>Step {replayIndex + 1} of {activeReplay.states.length}</span>
-              </div>
-              <div>
-                <button
-                  type="button"
-                  className="button button-quiet"
-                  disabled={replayIndex === 0}
-                  onClick={() => setReplayIndex((index) => Math.max(index - 1, 0))}
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  className="button button-primary"
-                  disabled={replayIndex >= activeReplay.states.length - 1}
-                  onClick={() => setReplayIndex((index) => Math.min(index + 1, activeReplay.states.length - 1))}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
             <DuelBoard
+              toolbar={
+                <div className="replay-controls panel" role="group" aria-label="Replay playback">
+                  <button
+                    type="button"
+                    className="button button-primary button-sm replay-play"
+                    aria-pressed={replayIsPlaying}
+                    onClick={() => {
+                      if (replayIsPlaying) {
+                        setReplayPlaying(false)
+                        return
+                      }
+                      if (replayAtEnd) setReplayIndex(0)
+                      setReplayPlaying(true)
+                    }}
+                  >
+                    {replayIsPlaying
+                      ? <><Pause aria-hidden="true" size={16} weight="fill" /> Pause</>
+                      : <><Play aria-hidden="true" size={16} weight="fill" /> {replayAtEnd ? 'Play from start' : 'Play'}</>}
+                  </button>
+                  <div className="replay-scrubber">
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="Previous step"
+                      disabled={replayIndex === 0}
+                      onClick={() => setReplayIndex((index) => Math.max(index - 1, 0))}
+                    >
+                      <CaretLeft aria-hidden="true" size={20} weight="bold" />
+                    </button>
+                    <label className="sr-only" htmlFor="replay-step">Replay step</label>
+                    <input
+                      id="replay-step"
+                      type="range"
+                      min={0}
+                      max={replayLastIndex}
+                      value={replayIndex}
+                      aria-valuetext={`Step ${replayIndex + 1} of ${replayLastIndex + 1}`}
+                      onChange={(event) => setReplayIndex(Number(event.target.value))}
+                    />
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="Next step"
+                      disabled={replayAtEnd}
+                      onClick={() => setReplayIndex((index) => Math.min(index + 1, replayLastIndex))}
+                    >
+                      <CaretRight aria-hidden="true" size={20} weight="bold" />
+                    </button>
+                    <span className="replay-step-label">
+                      Step {replayIndex + 1} / {replayLastIndex + 1} · Turn {activeReplay.states[replayIndex].turn}
+                    </span>
+                  </div>
+                </div>
+              }
               state={activeReplay.states[replayIndex]}
-              selectedDeckName={activeReplay.deckName}
+              selectedDeckName={`${activeReplay.deckName} vs ${activeReplay.opponent}`}
               mode="replay"
               replayMode={activeReplay.mode}
               actionsEnabled={false}
@@ -850,23 +1190,51 @@ function App() {
               onAdvancePhase={rejectReplayAction}
               onEndTurn={rejectReplayAction}
               onSurrender={rejectReplayAction}
-              onExit={() => setView('home')}
+              onExit={() => navigate('home')}
             />
           </section>
         )}
 
         {view === 'duel' && !duel && (
           <section className="empty-duel panel">
-            <span className="empty-symbol">✦</span>
-            <h2>Prepare a legal practice deck first</h2>
-            <p>The current duel mode requires 40–60 Normal Monsters and no Extra or Side Deck cards.</p>
-            <button type="button" className="button button-primary" onClick={() => setView('decks')}>Open Deck Studio</button>
+            <span className="empty-icon" aria-hidden="true"><Sword size={32} /></span>
+            <h1>{deckReady ? 'Ready for a practice duel' : 'Prepare a legal practice deck first'}</h1>
+            <p>
+              {deckReady
+                ? `Duel the ${aiDifficulty} AI with “${activeDeck?.name ?? 'your deck'}”.`
+                : 'Solo duels need a deck of 40–60 Normal Monsters with no Extra or Side Deck cards.'}
+            </p>
+            <div className="empty-actions">
+              {deckReady && (
+                <button type="button" className="button button-primary" onClick={startDuel}>
+                  Start duel <ArrowRight aria-hidden="true" size={18} weight="bold" />
+                </button>
+              )}
+              <button
+                type="button"
+                className={`button ${deckReady ? 'button-quiet' : 'button-primary'}`}
+                onClick={() => navigate('decks')}
+              >
+                Open Deck Studio
+              </button>
+            </div>
           </section>
         )}
       </main>
 
+      <div className="toast-region" role="status" aria-live="polite">
+        {toasts.map((toast) => (
+          <div key={toast.id} className={`toast is-${toast.tone}`}>
+            {toast.tone === 'success'
+              ? <CheckCircle aria-hidden="true" size={18} weight="fill" />
+              : <Info aria-hidden="true" size={18} weight="fill" />}
+            <span>{toast.message}</span>
+          </div>
+        ))}
+      </div>
+
       <footer className="site-footer">
-        <span>AEGIS/ARENA <i>INDEPENDENT COMMUNITY PROJECT</i></span>
+        <span className="footer-brand">Aegis/Arena <i>Independent community project</i></span>
         <span>Card data via YGOPRODeck · No card artwork distributed</span>
         <span>Rules support is limited to the modes shown in-game</span>
       </footer>
