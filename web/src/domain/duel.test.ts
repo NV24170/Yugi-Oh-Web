@@ -328,3 +328,63 @@ test('tactical AI changes a vulnerable attacker to Defense Position when it can 
   assert.equal(advanced.players[1].monsters[0].position, 'defense')
   assert.ok(advanced.logs.some((entry) => entry.includes('changes to Defense Position')))
 })
+
+test('advanced AI clears a blocker with its weakest attacker and keeps the strongest for direct damage', () => {
+  const state = createDuel(makeDeck(), makeDeck(), () => 0.5)
+  state.currentPlayer = 1
+  state.firstPlayer = 0
+  state.turn = 2
+  state.playerTurns = [1, 1]
+  state.players[1].hand = []
+  state.players[1].monsters = [
+    makeMonster({ ...cards[3], id: 110, attack: 3000 }, 'ai-heavy'),
+    makeMonster({ ...cards[4], id: 111, attack: 1500 }, 'ai-light'),
+  ]
+  state.players[0].lifePoints = 2500
+  state.players[0].monsters = [
+    makeMonster({ ...cards[5], id: 112, defense: 1000 }, 'wall', 'defense'),
+  ]
+
+  // Destroying a Defense Position monster deals no damage, so the order decides lethal.
+  const intermediate = playAiTurn(state, 'intermediate')
+  const advanced = playAiTurn(state, 'advanced')
+  assert.equal(intermediate.gameOver, false)
+  assert.equal(intermediate.players[0].lifePoints, 1000)
+  assert.equal(advanced.winner, 1)
+})
+
+/** A small seeded generator so every simulated duel is reproducible. */
+function seededRandom(seed: number): () => number {
+  let value = seed
+  return () => {
+    value = (value * 1664525 + 1013904223) % 4294967296
+    return value / 4294967296
+  }
+}
+
+/** The human side: summon the first level 1-4 monster in hand, then end the turn. */
+function playScriptedTurn(original: DuelState): DuelState {
+  let state = original
+  while (state.phase !== 'main1') state = advancePhase(state)
+  const summonable = state.players[0].hand.find((card) => (card.definition.level ?? 0) <= 4)
+  if (summonable && state.players[0].monsters.length < 5) state = normalSummon(state, 0, summonable.uid)
+  return endTurn(advanceToEnd(state))
+}
+
+test('simulated duels against every AI level finish without losing or duplicating cards', () => {
+  for (const difficulty of ['beginner', 'intermediate', 'advanced'] as const) {
+    for (const seed of [1, 7, 42]) {
+      let state = createDuel(makeDeck(), makeDeck(), seededRandom(seed))
+      for (let turn = 0; turn < 200 && !state.gameOver; turn += 1) {
+        state = state.currentPlayer === 1 ? playAiTurn(state, difficulty) : playScriptedTurn(state)
+        for (const player of state.players) {
+          const total = player.deck.length + player.hand.length +
+            player.monsters.length + player.graveyard.length
+          assert.equal(total, 40, `${difficulty} seed ${seed}: ${player.name} still owns 40 cards`)
+          assert.ok(player.monsters.length <= 5)
+        }
+      }
+      assert.equal(state.gameOver, true, `${difficulty} seed ${seed} reaches a result`)
+    }
+  }
+})
