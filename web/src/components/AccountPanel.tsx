@@ -1,19 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import {
+  escapeLikePattern,
+  isLeaderboardEntry,
+  isValidUsername,
+  pickProfileByUsername,
+  toLeaderboardEntries,
+  type LeaderboardEntry,
+} from '../domain/profiles.ts'
 import { getSupabaseApiBaseUrl, supabase } from '../domain/supabase.ts'
 
 export interface AccountInfo {
   id: string
   username: string
   createdAt: number
-}
-
-interface LeaderboardEntry {
-  rank: number
-  username: string
-  matches: number
-  wins: number
-  losses: number
-  draws: number
 }
 
 interface TournamentEntry {
@@ -48,20 +47,6 @@ function isAccount(value: unknown): value is AccountInfo {
     typeof account.username === 'string' &&
     typeof account.createdAt === 'number' &&
     Number.isFinite(account.createdAt)
-}
-
-function isLeaderboardEntry(value: unknown): value is LeaderboardEntry {
-  if (!value || typeof value !== 'object') return false
-  const entry = value as Record<string, unknown>
-  return typeof entry.rank === 'number' &&
-    Number.isSafeInteger(entry.rank) &&
-    entry.rank > 0 &&
-    typeof entry.username === 'string' &&
-    ['matches', 'wins', 'losses', 'draws'].every((key) =>
-      typeof entry[key] === 'number' &&
-      Number.isSafeInteger(entry[key]) &&
-      entry[key] >= 0,
-    )
 }
 
 export function AccountPanel({
@@ -150,6 +135,19 @@ export function AccountPanel({
     let active = true
     async function loadLeaderboard() {
       try {
+        if (supabase) {
+          // Read the public standings view directly: no cross-origin call to the game server.
+          const { data, error: standingsError } = await supabase
+            .from('online_standings')
+            .select('username, matches, wins, losses, draws, rating')
+            .order('rating', { ascending: false })
+            .order('wins', { ascending: false })
+            .order('username', { ascending: true })
+            .limit(50)
+          if (standingsError) throw standingsError
+          if (active) setLeaderboard(toLeaderboardEntries(data ?? []))
+          return
+        }
         const apiBaseUrl = getSupabaseApiBaseUrl()
         const response = await fetch(`${apiBaseUrl}/api/leaderboard`, { credentials: 'same-origin' })
         const result: unknown = await response.json()
@@ -267,13 +265,33 @@ export function AccountPanel({
     try {
       if (supabase) {
         if (registering) {
+          const requestedName = username.trim()
+          if (!isValidUsername(requestedName)) {
+            throw new Error('Username must be 3–24 letters, numbers, or underscores.')
+          }
+          const { data: taken, error: lookupError } = await supabase
+            .from('profiles')
+            .select('id, username')
+            .ilike('username', escapeLikePattern(requestedName))
+            .limit(5)
+          if (lookupError) throw lookupError
+          if (pickProfileByUsername(taken ?? [], requestedName)) {
+            throw new Error('That username is already registered.')
+          }
           const { data, error } = await supabase.auth.signUp({
             email,
             password,
-            options: { data: { username } },
+            options: { data: { username: requestedName } },
           })
           if (error) throw error
           if (!data.user) throw new Error('The server could not create the account.')
+          if (!data.session) {
+            // Email confirmation is enabled: the account exists but is not signed in yet.
+            setPassword('')
+            setRegistering(false)
+            setNotice('Check your email to confirm your account, then sign in.')
+            return
+          }
           const { data: profile } = await supabase
             .from('profiles')
             .select('username, created_at')
@@ -438,12 +456,13 @@ export function AccountPanel({
       if (sessionError) throw sessionError
       const session = sessionData.session
       if (!session) throw new Error('Sign in before inviting a friend.')
-      const { data: profile, error: profileError } = await supabase
+      const { data: candidates, error: profileError } = await supabase
         .from('profiles')
-        .select('id')
-        .ilike('username', name)
-        .maybeSingle()
+        .select('id, username')
+        .ilike('username', escapeLikePattern(name))
+        .limit(5)
       if (profileError) throw profileError
+      const profile = pickProfileByUsername(candidates ?? [], name)
       if (!profile) throw new Error('No duelist has that username.')
       if (profile.id === session.user.id) throw new Error('You cannot add yourself.')
       const { error } = await supabase
@@ -553,7 +572,11 @@ export function AccountPanel({
       ) : (
         <>
           <h1>{registering ? 'Create your account' : 'Sign in'}</h1>
-          <p className="account-note">Use a unique username and a password of at least 12 characters. Accounts are stored by this game server.</p>
+          <p className="account-note">
+            {supabase
+              ? 'Sign in with your email address. Accounts are stored securely in Supabase.'
+              : 'Use a unique username and a password of at least 12 characters. Accounts are stored by this game server.'}
+          </p>
           <form className="account-form" onSubmit={(event) => void submit(event)}>
             {supabase && (
               <>

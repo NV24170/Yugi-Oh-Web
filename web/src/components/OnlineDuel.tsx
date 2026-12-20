@@ -5,6 +5,7 @@ import type { DuelState } from '../domain/duel.ts'
 import type { MatchRecord } from '../domain/matches.ts'
 import { appendReplayState, type DuelReplay } from '../domain/replays.ts'
 import summoningLoaderUrl from '../assets/svg/summoning-loader.svg'
+import { multiplayerProtocols } from '../domain/protocol.ts'
 import { getSupabaseSession, getSupabaseWsUrl } from '../domain/supabase.ts'
 
 interface OnlineSession {
@@ -131,21 +132,21 @@ export function OnlineDuel({
   useEffect(() => {
     let disposed = false
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+    let reconnectAttempts = 0
 
     function connect() {
       if (disposed) return
       void (async () => {
         const supabaseSession = await getSupabaseSession()
-        const baseUrl = getSupabaseWsUrl()
-        const separator = baseUrl.includes('?') ? '&' : '?'
-        const socketUrl = supabaseSession?.access_token
-          ? `${baseUrl}${separator}access_token=${encodeURIComponent(supabaseSession.access_token)}`
-          : baseUrl
-        const socket = new WebSocket(socketUrl)
+        const socket = new WebSocket(
+          getSupabaseWsUrl(),
+          multiplayerProtocols(supabaseSession?.access_token),
+        )
         socketRef.current = socket
 
       socket.addEventListener('open', () => {
         if (disposed) return
+        reconnectAttempts = 0
         setConnection('Connected')
         try {
           const saved = readSavedSession() ?? sessionRef.current
@@ -195,6 +196,15 @@ export function OnlineDuel({
             setState(null)
             setTurnDeadline(null)
           }
+          return
+        }
+        if (message.type === 'account:error') {
+          // Shown even after leaving a room: a save failure can arrive after the duel ends.
+          setError(
+            typeof message.payload.message === 'string'
+              ? message.payload.message
+              : 'The duel result could not be saved to your account.',
+          )
           return
         }
         if (ignoreRoomMessages.current) return
@@ -293,13 +303,6 @@ export function OnlineDuel({
             setError('')
             break
           }
-          case 'account:error':
-            setError(
-              typeof message.payload.message === 'string'
-                ? message.payload.message
-                : 'The duel result could not be saved to your account.',
-            )
-            break
           case 'duel:state':
             setPending(false)
             if (!message.payload.state || typeof message.payload.state !== 'object') {
@@ -363,7 +366,10 @@ export function OnlineDuel({
         setMatching(false)
         setConnection('Reconnecting')
         setOpponentConnected(false)
-        reconnectTimer = setTimeout(connect, 1200)
+        // Back off (1.2 s doubling to 15 s, with jitter) so an outage is not hammered.
+        const delay = Math.min(15_000, 1_200 * 2 ** reconnectAttempts) * (0.75 + Math.random() * 0.5)
+        reconnectAttempts += 1
+        reconnectTimer = setTimeout(connect, delay)
       })
       })
     }

@@ -212,7 +212,8 @@ function App() {
       const rows = mergedDecks.map((deck) => ({
         owner_id: ownerId,
         deck_key: deck.id,
-        name: deck.name,
+        // The database requires 1-80 characters; one bad name must not block the whole sync.
+        name: deck.name.trim().slice(0, 80) || 'Untitled deck',
         main_cards: deck.main,
         extra_cards: deck.extra,
         side_cards: deck.side,

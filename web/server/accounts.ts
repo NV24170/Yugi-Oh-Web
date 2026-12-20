@@ -280,7 +280,8 @@ export class AccountStore {
     return this.listMatches(accountId)
   }
 
-  recordOnlineMatch(accountId: string, match: MatchRecord): void {
+  /** Saves a verified online result; only rated results count toward the leaderboard. */
+  recordOnlineMatch(accountId: string, match: MatchRecord, rated = true): void {
     if (!isMatchRecord(match) || match.mode !== 'online') {
       throw new Error('Only valid online matches can be recorded as verified results.')
     }
@@ -293,7 +294,7 @@ export class AccountStore {
           match_json = excluded.match_json,
           completed_at = excluded.completed_at
       `).run(accountId, match.id, JSON.stringify(match), match.completedAt)
-      this.database.prepare(`
+      if (rated) this.database.prepare(`
         INSERT INTO verified_online_matches (account_id, match_id, outcome, completed_at)
         VALUES (?, ?, ?, ?)
         ON CONFLICT(account_id, match_id) DO UPDATE SET

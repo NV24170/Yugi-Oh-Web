@@ -8,6 +8,7 @@ import { createDuel, type DuelState } from '../src/domain/duel.ts'
 import type { MatchRecord } from '../src/domain/matches.ts'
 import { createDuelServer } from './index.ts'
 import { projectDuelState, projectSpectatorState } from './rooms.ts'
+import { SupabaseIntegration } from './supabase.ts'
 
 interface ServerMessage {
   type: string
@@ -127,6 +128,8 @@ async function openServer(
     resolveDeck,
     turnDurationMs,
     databasePath: ':memory:',
+    // SQLite-mode tests must not pick up Supabase settings from the developer's shell.
+    supabase: new SupabaseIntegration({ client: null }),
   })
   const port = await app.listen(0, '127.0.0.1')
   return { app, port }
@@ -279,24 +282,8 @@ test('authenticated duelists use account names and have results saved to both ac
         draws: number
       }>
     }
-    assert.deepEqual(leaderboard.entries, [
-      {
-        rank: 1,
-        username: secondAccount.username,
-        matches: 1,
-        wins: 1,
-        losses: 0,
-        draws: 0,
-      },
-      {
-        rank: 2,
-        username: firstAccount.username,
-        matches: 1,
-        wins: 0,
-        losses: 1,
-        draws: 0,
-      },
-    ])
+    // A private room is unrated: it is in both histories but not on the leaderboard.
+    assert.deepEqual(leaderboard.entries, [])
 
     const rematchCreatedPromise = nextMessage(duplicateSocket, 'room:created')
     duplicateSocket.send(JSON.stringify({

@@ -39,8 +39,12 @@ interface Seat {
   disconnectTimer: NodeJS.Timeout | null
 }
 
+/** How a room was made: only ranked rooms can change ratings. */
+type RoomMode = 'private' | 'casual' | 'ranked'
+
 interface Room {
   code: string
+  mode: RoomMode
   matchId: string
   seats: [Seat, Seat | null]
   state: DuelState | null
@@ -175,6 +179,27 @@ function validatePracticeDeck(value: unknown): Deck {
   return structuredClone(value)
 }
 
+export interface MatchPersistenceContext {
+  opponentAccountId: string | null
+  /**
+   * True only for a ranked game between two different signed-in accounts. Unrated results
+   * are kept in the player's history but do not change statistics, rating or standings.
+   */
+  rated: boolean
+}
+
+/**
+ * Saves one player's verified result. May return a promise; a rejection is reported to the
+ * player, and the result is not submitted again by the room.
+ */
+export type PersistMatch = (
+  accountId: string,
+  match: MatchRecord,
+  context: MatchPersistenceContext,
+) => void | Promise<void>
+
+const MATCH_SAVE_FAILED_MESSAGE = 'The duel ended, but your account match history could not be saved.'
+
 function send(socket: WebSocket | null, type: string, payload: object = {}): void {
   if (!socket || socket.readyState !== 1) return
   socket.send(JSON.stringify({ type, payload }))
@@ -189,12 +214,13 @@ export class OnlineRooms {
   private readonly identities = new Map<WebSocket, PlayerIdentity>()
   private readonly resolveCanonicalDeck: (deck: Deck) => Promise<Deck>
   private readonly turnDurationMs: number
-  private readonly persistMatch: (accountId: string, match: MatchRecord) => void
+  private readonly persistMatch: PersistMatch
+  private readonly pendingSaves = new Set<Promise<void>>()
 
   constructor(
     resolveCanonicalDeck: (deck: Deck) => Promise<Deck> = resolveTcgDeck,
     turnDurationMs = DEFAULT_TURN_DURATION_MS,
-    persistMatch: (accountId: string, match: MatchRecord) => void = () => {},
+    persistMatch: PersistMatch = () => {},
   ) {
     if (!Number.isSafeInteger(turnDurationMs) || turnDurationMs < 1) {
       throw new Error('Turn duration must be a positive safe integer.')
@@ -295,6 +321,17 @@ export class OnlineRooms {
     seat.disconnectTimer = setTimeout(() => this.expireDisconnectedSeat(room, binding.seat), RECONNECT_GRACE_MS)
   }
 
+  /** Waits for results that are still being saved, for at most `timeoutMs`. */
+  async flushPendingSaves(timeoutMs = 10_000): Promise<void> {
+    if (this.pendingSaves.size === 0) return
+    let timer: NodeJS.Timeout | undefined
+    await Promise.race([
+      Promise.allSettled([...this.pendingSaves]),
+      new Promise<void>((resolveWait) => { timer = setTimeout(resolveWait, timeoutMs) }),
+    ])
+    clearTimeout(timer)
+  }
+
   dispose(): void {
     for (const room of this.rooms.values()) {
       clearTimeout(room.waitingTimer ?? undefined)
@@ -334,6 +371,7 @@ export class OnlineRooms {
     }
     const room: Room = {
       code,
+      mode: 'private',
       matchId: `online:${code}:${randomBytes(8).toString('hex')}`,
       seats: [firstSeat, null],
       state: null,
@@ -429,7 +467,7 @@ export class OnlineRooms {
     if (opponent) {
       const [opponentSocket, opponentEntry] = opponent
       this.removeQueuedSocket(opponentSocket)
-      this.createMatchedRoom(opponentSocket, opponentEntry.deck, socket, verifiedDeck)
+      this.createMatchedRoom(opponentSocket, opponentEntry.deck, socket, verifiedDeck, mode)
       return
     }
     if (this.matchmakingQueue.size >= MAX_QUEUED_PLAYERS) {
@@ -458,6 +496,7 @@ export class OnlineRooms {
     firstDeck: Deck,
     secondSocket: WebSocket,
     secondDeck: Deck,
+    mode: 'casual' | 'ranked',
   ): void {
     if (this.rooms.size >= MAX_ACTIVE_ROOMS) {
       send(firstSocket, 'duel:error', { message: 'The casual duel service is full. Try again later.' })
@@ -486,6 +525,7 @@ export class OnlineRooms {
     state.players[1].name = secondSeat.identity?.username ?? 'Duelist 2'
     const room: Room = {
       code,
+      mode,
       matchId: `online:${code}:${randomBytes(8).toString('hex')}`,
       seats: [firstSeat, secondSeat],
       state,
@@ -745,6 +785,9 @@ export class OnlineRooms {
   private recordMatch(room: Room): void {
     if (!room.state?.gameOver || !room.seats[1]) return
     const completedAt = Date.now()
+    const accountIds = room.seats.map((seat) => seat?.identity?.id ?? null)
+    const rated = room.mode === 'ranked' &&
+      accountIds[0] !== null && accountIds[1] !== null && accountIds[0] !== accountIds[1]
     for (const playerId of [0, 1] as const) {
       const seat = room.seats[playerId]
       if (!seat?.identity || room.matchRecorded[playerId]) continue
@@ -760,13 +803,24 @@ export class OnlineRooms {
         completedAt,
       }
       try {
-        this.persistMatch(seat.identity.id, match)
+        const pending = this.persistMatch(seat.identity.id, match, {
+          opponentAccountId: rated ? accountIds[opponentId] : null,
+          rated,
+        })
         room.matchRecorded[playerId] = true
+        if (pending instanceof Promise) {
+          const tracked = pending.catch((error: unknown) => {
+            console.error('Could not persist an authenticated duel result:', error)
+            // Report to the player's current socket, which may have changed after a reconnect.
+            send(room.seats[playerId]?.socket ?? null, 'account:error', {
+              message: MATCH_SAVE_FAILED_MESSAGE,
+            })
+          }).finally(() => this.pendingSaves.delete(tracked))
+          this.pendingSaves.add(tracked)
+        }
       } catch (error) {
         console.error('Could not persist an authenticated duel result:', error)
-        send(seat.socket, 'account:error', {
-          message: 'The duel ended, but your account match history could not be saved.',
-        })
+        send(seat.socket, 'account:error', { message: MATCH_SAVE_FAILED_MESSAGE })
       }
     }
   }

@@ -291,7 +291,7 @@ export function DeckBuilder({
             {decks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
           <label className="sr-only" htmlFor="deck-name">Deck name</label>
-          <input id="deck-name" value={deck.name} onChange={(event) => updateName(event.target.value)} />
+          <input id="deck-name" maxLength={80} value={deck.name} onChange={(event) => updateName(event.target.value)} />
           <span className={`validation-chip ${canDuel ? 'is-valid' : 'is-invalid'}`}>
             {canDuel ? 'Ready for practice duel' : 'Deck needs attention'}
           </span>

@@ -21,5 +21,7 @@ services:
         sync: false
       - key: SUPABASE_SECRET_KEY
         sync: false
+      # Only used when Supabase is not configured. /tmp is wiped on every deploy, so
+      # SQLite accounts here are temporary; use Supabase (or a persistent disk) to keep them.
       - key: AEGIS_DATABASE_PATH
         value: /tmp/aegis.sqlite
