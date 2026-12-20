@@ -1,10 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowRight,
+  ArrowsClockwise,
+  Broadcast,
+  Check,
+  CheckCircle,
+  Copy,
+  Eye,
+  Hourglass,
+  Shield,
+  Sword,
+  Trophy,
+  Users,
+  WarningCircle,
+} from '@phosphor-icons/react'
 import { DuelBoard } from './DuelBoard.tsx'
 import type { Deck } from '../domain/decks.ts'
 import type { DuelState } from '../domain/duel.ts'
 import type { MatchRecord } from '../domain/matches.ts'
 import { appendReplayState, type DuelReplay } from '../domain/replays.ts'
 import summoningLoaderUrl from '../assets/svg/summoning-loader.svg'
+import { multiplayerProtocols } from '../domain/protocol.ts'
 import { getSupabaseSession, getSupabaseWsUrl } from '../domain/supabase.ts'
 
 interface OnlineSession {
@@ -53,6 +69,21 @@ function readSavedSession(): OnlineSession | null {
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'The online connection failed.'
+}
+
+type ConnectionTone = 'ok' | 'busy' | 'warn'
+
+/** Maps the socket status text to a tone and icon so the state never depends on colour alone. */
+function connectionTone(connection: string): ConnectionTone {
+  if (connection === 'Reconnecting' || connection === 'Opponent reconnecting') return 'warn'
+  if (connection === 'Connecting' || connection === 'Waiting for opponent' || connection === 'Searching for opponent') return 'busy'
+  return 'ok'
+}
+
+function ConnectionIcon({ tone }: { tone: ConnectionTone }) {
+  if (tone === 'warn') return <ArrowsClockwise aria-hidden="true" size={16} weight="bold" className="spin-slow" />
+  if (tone === 'busy') return <Hourglass aria-hidden="true" size={16} weight="bold" />
+  return <CheckCircle aria-hidden="true" size={16} weight="fill" />
 }
 
 export function OnlineDuel({
@@ -131,21 +162,22 @@ export function OnlineDuel({
   useEffect(() => {
     let disposed = false
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+    let reconnectAttempts = 0
 
     function connect() {
       if (disposed) return
       void (async () => {
         const supabaseSession = await getSupabaseSession()
-        const baseUrl = getSupabaseWsUrl()
-        const separator = baseUrl.includes('?') ? '&' : '?'
-        const socketUrl = supabaseSession?.access_token
-          ? `${baseUrl}${separator}access_token=${encodeURIComponent(supabaseSession.access_token)}`
-          : baseUrl
-        const socket = new WebSocket(socketUrl)
+        if (disposed) return
+        const socket = new WebSocket(
+          getSupabaseWsUrl(),
+          multiplayerProtocols(supabaseSession?.access_token),
+        )
         socketRef.current = socket
 
       socket.addEventListener('open', () => {
         if (disposed) return
+        reconnectAttempts = 0
         setConnection('Connected')
         try {
           const saved = readSavedSession() ?? sessionRef.current
@@ -195,6 +227,15 @@ export function OnlineDuel({
             setState(null)
             setTurnDeadline(null)
           }
+          return
+        }
+        if (message.type === 'account:error') {
+          // Shown even after leaving a room: a save failure can arrive after the duel ends.
+          setError(
+            typeof message.payload.message === 'string'
+              ? message.payload.message
+              : 'The duel result could not be saved to your account.',
+          )
           return
         }
         if (ignoreRoomMessages.current) return
@@ -293,13 +334,6 @@ export function OnlineDuel({
             setError('')
             break
           }
-          case 'account:error':
-            setError(
-              typeof message.payload.message === 'string'
-                ? message.payload.message
-                : 'The duel result could not be saved to your account.',
-            )
-            break
           case 'duel:state':
             setPending(false)
             if (!message.payload.state || typeof message.payload.state !== 'object') {
@@ -363,9 +397,12 @@ export function OnlineDuel({
         setMatching(false)
         setConnection('Reconnecting')
         setOpponentConnected(false)
-        reconnectTimer = setTimeout(connect, 1200)
+        // Back off (1.2 s doubling to 15 s, with jitter) so an outage is not hammered.
+        const delay = Math.min(15_000, 1_200 * 2 ** reconnectAttempts) * (0.75 + Math.random() * 0.5)
+        reconnectAttempts += 1
+        reconnectTimer = setTimeout(connect, delay)
       })
-      })
+      })()
     }
 
     connect()
@@ -465,11 +502,23 @@ export function OnlineDuel({
   if (state && (session || spectatingCode)) {
     const spectatorView = spectatingCode !== null
     return (
-      <div className="online-page">
-        <div className="online-statusbar">
-          <span><i className={opponentConnected || spectatorView ? 'connected' : ''} /> {connection}</span>
-          <span>{spectatorView ? 'SPECTATING' : 'MATCH'} {spectatingCode ?? session?.code}</span>
+      <div className="online-page page page-wide">
+        <div className="online-statusbar" role="status">
+          <span className={`connection-pill tone-${connectionTone(connection)}`}>
+            <ConnectionIcon tone={connectionTone(connection)} /> {connection}
+          </span>
+          <span className="status-room">
+            {spectatorView
+              ? <><Eye aria-hidden="true" size={16} /> Spectating</>
+              : <><Broadcast aria-hidden="true" size={16} /> Match</>}
+            <b>{spectatingCode ?? session?.code}</b>
+          </span>
         </div>
+        {error && (
+          <p className="online-error" role="alert">
+            <WarningCircle aria-hidden="true" size={18} weight="fill" /> {error}
+          </p>
+        )}
         <DuelBoard
           state={state}
           selectedDeckName={spectatorView
@@ -495,147 +544,165 @@ export function OnlineDuel({
             }
           }}
         />
-        {error && <p className="online-error" role="alert">{error}</p>}
       </div>
     )
   }
 
+  const lobbyReady = connection === 'Connected' && !pending
+  const canQueue = deckIsPlayable && lobbyReady
+  const canJoin = canQueue && roomCodeInput.length === 6
+  const canSpectate = lobbyReady && spectatorCodeInput.length === 6 && !session
+
   return (
-    <section className="online-lobby panel">
-      <div className="online-lobby-heading">
+    <div className="online-lobby page">
+      <header className="page-header online-lobby-heading">
         <div>
-          <p className="eyebrow">ONLINE PLAY · SERVER-AUTHORITATIVE</p>
+          <p className="eyebrow">Online play · server-authoritative</p>
           <h1>Challenge a duelist</h1>
-          <p>Find a casual match or invite a friend to a private room on this live server.</p>
+          <p className="page-lede">Find a match or invite a friend to a private room. The server checks every move.</p>
         </div>
-        <span className="connection-pill"><i className={connection === 'Connected' || connection === 'In room' || connection === 'Waiting for opponent' || connection === 'Searching for opponent' || connection === 'Spectating' ? 'connected' : ''} />{connection}</span>
-      </div>
+        <span className={`connection-pill tone-${connectionTone(connection)}`} role="status">
+          <ConnectionIcon tone={connectionTone(connection)} />
+          {connection}
+        </span>
+      </header>
+
+      {error && (
+        <p className="online-error" role="alert">
+          <WarningCircle aria-hidden="true" size={18} weight="fill" /> {error}
+        </p>
+      )}
+      {!deckIsPlayable && !session && !matching && (
+        <div className="online-warning" role="status">
+          <WarningCircle aria-hidden="true" size={20} weight="fill" />
+          <span>Matchmaking and private rooms need a valid 40–60 card Normal Monster deck. You can still spectate.</span>
+          <button type="button" className="button button-quiet button-sm" onClick={onOpenDeckStudio}>
+            Open Deck Studio
+          </button>
+        </div>
+      )}
 
       {session && !state ? (
-        <div className="room-waiting">
-          <span className="eyebrow">ROOM CODE</span>
-          <div className="room-code">{session.code}</div>
+        <section className="room-waiting panel" aria-labelledby="room-waiting-heading">
+          <p className="eyebrow" id="room-waiting-heading">Private room ready</p>
+          <div className="room-code" aria-label={`Room code ${session.code.split('').join(' ')}`}>{session.code}</div>
           <p>Share this code with your opponent. The room expires if nobody joins within ten minutes.</p>
           <div className="online-buttons">
             <button type="button" className="button button-primary" onClick={copyRoomCode}>
-              {copied ? 'Copied' : 'Copy room code'}
+              {copied
+                ? <><Check aria-hidden="true" size={18} weight="bold" /> Copied</>
+                : <><Copy aria-hidden="true" size={18} /> Copy room code</>}
             </button>
             <button type="button" className="button button-quiet" onClick={leaveRoom}>Cancel room</button>
           </div>
-        </div>
+        </section>
       ) : matching ? (
-        <div className="room-waiting">
-          <span className="eyebrow">{matchmakingMode === 'ranked' ? 'RANKED MATCHMAKING' : 'CASUAL MATCHMAKING'}</span>
+        <section className="room-waiting panel" aria-labelledby="matchmaking-search-heading" aria-live="polite">
+          <p className="eyebrow">{matchmakingMode === 'ranked' ? 'Ranked matchmaking' : 'Casual matchmaking'}</p>
           <img className="matchmaking-loader" src={summoningLoaderUrl} alt="" />
-          <div className="room-code">Searching</div>
-          <p>Your TCG Normal Monster deck is verified. This search expires after two minutes.</p>
+          <h2 id="matchmaking-search-heading" className="room-searching">Searching for an opponent…</h2>
+          <p>Your Normal Monster deck is verified. The search stops after two minutes.</p>
           <div className="online-buttons">
             <button type="button" className="button button-quiet" onClick={cancelMatchmaking}>
               Cancel search
             </button>
           </div>
-        </div>
+        </section>
       ) : (
         <div className="online-lobby-grid">
-          <section className="online-option">
-            <span className="option-index">01</span>
-            <h2>Find a casual match</h2>
-            <p>Pair with another connected duelist using a verified Normal Monster deck.</p>
-            <button
-              type="button"
-              className="button button-primary"
-              disabled={!deckIsPlayable || connection !== 'Connected' || pending}
-              onClick={() => joinMatchmaking('casual')}
-            >
-              {pending ? 'Searching…' : 'Find opponent'} <span aria-hidden="true">→</span>
-            </button>
+          <section className="online-option option-featured" aria-labelledby="matchmaking-heading">
+            <span className="option-icon" aria-hidden="true"><Sword size={24} weight="duotone" /></span>
+            <h2 id="matchmaking-heading">Matchmaking</h2>
+            <p>Pair with another connected duelist. Ranked matches need a signed-in account and change your rating.</p>
+            <div className="option-actions">
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={!canQueue}
+                onClick={() => joinMatchmaking('casual')}
+              >
+                {pending ? 'Searching…' : 'Find casual match'} <ArrowRight aria-hidden="true" size={18} weight="bold" />
+              </button>
+              <button
+                type="button"
+                className="button button-outline"
+                disabled={!canQueue}
+                onClick={() => joinMatchmaking('ranked')}
+              >
+                <Trophy aria-hidden="true" size={18} /> Ranked match
+              </button>
+            </div>
           </section>
-          <section className="online-option">
-            <span className="option-index">02</span>
-            <h2>Enter ranked matchmaking</h2>
-            <p>Sign in and compete for a rating against duelist accounts near your level.</p>
-            <button
-              type="button"
-              className="button button-primary"
-              disabled={!deckIsPlayable || connection !== 'Connected' || pending}
-              onClick={() => joinMatchmaking('ranked')}
-            >
-              {pending ? 'Searching…' : 'Find ranked opponent'} <span aria-hidden="true">→</span>
+
+          <section className="online-option" aria-labelledby="private-room-heading">
+            <span className="option-icon" aria-hidden="true"><Users size={24} weight="duotone" /></span>
+            <h2 id="private-room-heading">Private room</h2>
+            <p>Create a room and share its six-character code, or join a friend’s room.</p>
+            <button type="button" className="button button-outline" disabled={!canQueue} onClick={createRoom}>
+              {pending ? 'Creating room…' : 'Create room'}
             </button>
+            <form
+              className="code-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (canJoin) joinRoom()
+              }}
+            >
+              <label className="field" htmlFor="room-code-entry">
+                <span className="field-label">Join with a code</span>
+                <input
+                  id="room-code-entry"
+                  className="room-code-input"
+                  value={roomCodeInput}
+                  onChange={(event) => setRoomCodeInput(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
+                  placeholder="ABC123"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <button type="submit" className="button button-quiet" disabled={!canJoin}>
+                {pending ? 'Joining…' : 'Join'}
+              </button>
+            </form>
           </section>
-          <section className="online-option">
-            <span className="option-index">02</span>
-            <h2>Create a private room</h2>
-            <p>Open a room and send the generated six-character code to a friend.</p>
-            <button
-              type="button"
-              className="button button-primary"
-              disabled={!deckIsPlayable || connection !== 'Connected' || pending}
-              onClick={createRoom}
+
+          <section className="online-option" aria-labelledby="spectate-heading">
+            <span className="option-icon" aria-hidden="true"><Eye size={24} weight="duotone" /></span>
+            <h2 id="spectate-heading">Spectate</h2>
+            <p>Watch a live private-room match. Both hands and decks stay hidden.</p>
+            <form
+              className="code-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (canSpectate) spectateRoom()
+              }}
             >
-              {pending ? 'Creating room…' : 'Create room'} <span aria-hidden="true">→</span>
-            </button>
-          </section>
-          <section className="online-option">
-            <span className="option-index">03</span>
-            <h2>Join a room</h2>
-            <p>Enter the private code shared by the room creator.</p>
-            <label className="sr-only" htmlFor="room-code-entry">Private room code</label>
-            <input
-              id="room-code-entry"
-              className="room-code-input"
-              value={roomCodeInput}
-              onChange={(event) => setRoomCodeInput(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
-              placeholder="6-CHARACTER CODE"
-              autoCapitalize="characters"
-              autoComplete="off"
-            />
-            <button
-              type="button"
-              className="button button-primary"
-              disabled={!deckIsPlayable || connection !== 'Connected' || roomCodeInput.length !== 6 || pending}
-              onClick={joinRoom}
-            >
-              {pending ? 'Joining room…' : 'Join room'} <span aria-hidden="true">→</span>
-            </button>
-          </section>
-          <section className="online-option">
-            <span className="option-index">04</span>
-            <h2>Spectate a duel</h2>
-            <p>Watch a live private-room match without seeing either hand or deck.</p>
-            <label className="sr-only" htmlFor="spectator-room-code">Room code to spectate</label>
-            <input
-              id="spectator-room-code"
-              className="room-code-input"
-              value={spectatorCodeInput}
-              onChange={(event) => setSpectatorCodeInput(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
-              placeholder="6-CHARACTER CODE"
-              autoCapitalize="characters"
-              autoComplete="off"
-            />
-            <button
-              type="button"
-              className="button button-primary"
-              disabled={connection !== 'Connected' || spectatorCodeInput.length !== 6 || pending || Boolean(session)}
-              onClick={spectateRoom}
-            >
-              {pending ? 'Connecting…' : 'Spectate'} <span aria-hidden="true">→</span>
-            </button>
+              <label className="field" htmlFor="spectator-room-code">
+                <span className="field-label">Room code</span>
+                <input
+                  id="spectator-room-code"
+                  className="room-code-input"
+                  value={spectatorCodeInput}
+                  onChange={(event) => setSpectatorCodeInput(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
+                  placeholder="ABC123"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <button type="submit" className="button button-quiet" disabled={!canSpectate}>
+                {pending ? 'Connecting…' : 'Watch'}
+              </button>
+            </form>
           </section>
         </div>
       )}
 
-      {!deckIsPlayable && (
-        <div className="online-warning" role="status">
-          Private rooms currently require a valid 40–60 card Normal Monster practice deck.
-          <button type="button" className="text-button" onClick={onOpenDeckStudio}>Open Deck Studio</button>
-        </div>
-      )}
-      {error && <p className="online-error" role="alert">{error}</p>}
-      <div className="online-footnote">
-        <span>All moves are checked by the server before being applied.</span>
-        <span>Normal Monster rules only · signed-in results are saved · ranked and casual queues available.</span>
-      </div>
-    </section>
+      <footer className="online-footnote">
+        <span><Shield aria-hidden="true" size={16} /> All moves are checked by the server before they are applied.</span>
+        <span>Normal Monster rules · signed-in results are saved</span>
+      </footer>
+    </div>
   )
 }

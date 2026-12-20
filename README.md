@@ -24,9 +24,10 @@ Node server serves `dist/` and the `/ws` endpoint on the same origin. Put it beh
 HTTPS/WSS termination for public use and set `ALLOWED_ORIGINS` to the exact trusted
 web origins, for example `ALLOWED_ORIGINS=https://duels.example`. The server binds
 to `0.0.0.0` by default; configure firewall and deployment access accordingly.
-The server stores accounts in `web/data/aegis.sqlite` by default; set
-`AEGIS_DATABASE_PATH` to choose another persistent SQLite file. Back up this file
-with the application stopped.
+Where accounts are stored depends on configuration; see
+[Persistence and accounts](#persistence-and-accounts). Without Supabase, the server
+stores accounts in `web/data/aegis.sqlite` by default; set `AEGIS_DATABASE_PATH` to
+choose another persistent SQLite file and back it up with the application stopped.
 
 ## Current features
 
@@ -60,14 +61,17 @@ with the application stopped.
   decks. Queue entries can be cancelled and expire after two minutes.
 - Spectate active private-room duels by room code. Spectator state hides both
   decks, both hands, and face-down monsters; spectators cannot submit duel moves.
-- Register and sign in with a server-stored account. Passwords are stored as
-  salted scrypt hashes; sessions use random opaque HttpOnly, SameSite cookies.
-  Login and registration requests are rate-limited per connection address.
-- View casual online standings aggregated from server-recorded authenticated
-  matches. Browser-synchronized history cannot alter standings; these results
-  are server-verified rating records. Ranked matchmaking pairs signed-in duelist
-  accounts within expanding rating windows; Elo-style side-effect updates use
-  the service role only.
+- Register and sign in. With Supabase configured, accounts use Supabase Auth
+  (email and password, email confirmation and password recovery when enabled in
+  the Supabase project). Without Supabase, accounts are stored by this server:
+  passwords as salted scrypt hashes, sessions as random opaque HttpOnly, SameSite
+  cookies, and login and registration rate-limited per connection address.
+- View online standings aggregated from server-recorded authenticated matches.
+  Browser-synchronized history cannot alter standings. Ranked matchmaking pairs
+  signed-in accounts within a rating window that widens the longer they wait
+  (queued players are re-checked every 5 seconds). Only ranked games between two
+  different accounts that reach turn 3 change rating, at most 5 per pair in 24
+  hours; private-room, casual and guest games are kept in history only.
 - Explicitly synchronize browser decks and solo results with a signed-in
   account. Authenticated online duel results are saved automatically. Sync
   merges by ID and keeps newer entries; it does not automatically upload deck
@@ -95,8 +99,9 @@ checks are not implemented. Casual matchmaking queues and private rooms are stor
 in memory on one server; a restart ends active matches, and queues do not span
 multiple server instances. Account deck and match synchronization is explicit
 and does not automatically propagate deletes; account replay sync keeps at most
-five records. Password reset, email verification, and account-deletion
-workflows are not implemented. Account storage and rate limiting are single-server
+five records locally (Supabase keeps every replay that was synchronized).
+Account deletion is not implemented, and password recovery requires Supabase.
+Without Supabase, account storage and rate limiting are single-server
 SQLite/in-memory services, not configured for multi-instance deployment;
 reverse-proxy deployments should also enable rate limiting at the proxy.
 Unsupported cards cannot be used to start a duel.
@@ -120,9 +125,14 @@ Unsupported cards cannot be used to start a duel.
 - `web/server/rooms.ts`: private rooms, casual matchmaking, reconnect tokens,
   server-side move validation, per-turn clocks, and separate player/spectator
   state projections.
-- `web/server/accounts.ts`: SQLite-backed accounts, scrypt password hashes,
-  opaque sessions, account-owned deck/match history, and verified online
-  standings and replay storage.
+- `web/server/accounts.ts`: SQLite-backed accounts for running without Supabase:
+  scrypt password hashes, opaque sessions, account-owned deck/match history, and
+  verified online standings and replay storage.
+- `web/server/supabase.ts`: server-only Supabase access with the secret key: access
+  token verification, online standings, and idempotent, retried recording of
+  server-verified online results.
+- `supabase/migrations/`: Postgres schema, row-level security, grants, the signup
+  trigger and the verified-result function, applied in filename order.
 - `web/server/card-catalog.ts`: server-side TCG card lookup, canonicalization, and
   six-hour metadata cache for online deck verification.
 - `web/server/index.ts`: same-origin HTTP/WebSocket server and static production
@@ -170,6 +180,107 @@ official rulings, ranked identity, and production multiplayer progression remain
 unsupported; the Normal Monster engine must not be presented as a complete
 simulator.
 
+## Persistence and accounts
+
+The server picks one persistence mode at startup and logs it (`/healthz` returns
+only `{"status":"ok"}`). Setting only one of `SUPABASE_URL` and
+`SUPABASE_SECRET_KEY` stops the server at startup rather than falling back to SQLite.
+
+- **`supabase`** — `SUPABASE_URL` and `SUPABASE_SECRET_KEY` are set on the server.
+  Accounts are Supabase Auth users. Browsers read and write their own decks, solo
+  results and replays directly in Supabase, limited by row-level security. Online
+  results are written only by the server through `submit_verified_online_match`,
+  which only the service role may run; it is idempotent, so the server retries
+  network, timeout, rate-limit and 5xx failures (each attempt times out after 5
+  seconds; up to four attempts) without double-counting, and tells the player if a
+  result still could not be saved. Results still being saved get up to 10 seconds
+  to finish when the server shuts down (SIGTERM). If Supabase Auth cannot be
+  reached, players continue as guests (a saved seat still resumes its duel) and
+  ranked matchmaking waits for a verified sign-in. The server does not open or create a SQLite
+  file in this mode, and the server-stored account endpoints (`/api/account/*`)
+  answer `410 Gone`. An existing SQLite file is left untouched and a warning is
+  logged.
+- **`sqlite`** — no Supabase configuration. Accounts, sessions and verified results
+  are kept in the SQLite file at `AEGIS_DATABASE_PATH` (default
+  `web/data/aegis.sqlite`), exactly as before.
+- **`sqlite-ephemeral`** — as `sqlite`, but the file is in memory or in a temporary
+  directory such as `/tmp`, so every restart or redeploy erases it. In production
+  the server logs a warning at startup. Use Supabase or a persistent disk instead.
+
+The browser uses Supabase whenever `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_PUBLISHABLE_KEY` are set at build time; only the publishable key is
+sent to browsers. The secret key is read on the server only. The multiplayer
+WebSocket receives the signed-in player's access token in the
+`Sec-WebSocket-Protocol` header (`aegis.v1`, `supabase.<token>`) rather than the URL,
+so it does not appear in access logs. Tokens in the URL (`?access_token=`) are
+ignored; a browser still running an older build connects as a guest until it
+reloads.
+
+### Moving from server-stored accounts
+
+Server-stored SQLite accounts cannot be converted into Supabase Auth accounts: they
+have no email address, and their scrypt password hashes cannot be imported. Players
+create a Supabase account (email and password) and press the Sync buttons on the
+profile page to upload the decks, solo results and replays kept in their browser.
+On the Render configuration in `render.yaml`, the SQLite file lived in `/tmp` and was
+erased on every restart, so it held no durable data. If you run a server with a
+persistent SQLite file you want to keep, back it up before configuring Supabase;
+the server will not modify it.
+
+### Database migrations
+
+`supabase/migrations/202612190001_persistence_hardening.sql` amends the initial
+schema without dropping any table, column or row:
+
+- Signup no longer fails when a requested username is taken, differs only by letter
+  case, or is invalid; the profile gets a generated `Duelist_…` name instead (the
+  app checks availability first). Usernames must be 3–24 letters, digits or
+  underscores, and are unique ignoring case. If existing usernames already collide
+  by case, the migration stops with an error and changes nothing. Before merging,
+  check with
+  `select lower(username), count(*) from public.profiles group by 1 having count(*) > 1;`
+  and rename the duplicates first.
+- Friend requests can only be created as `pending`, and only the addressee can
+  accept or block them. Either side can remove a pending or accepted link; only
+  the addressee can remove a block.
+- Tournament entries are accepted only while a tournament is `open`, and players
+  cannot set their own seed or elimination state.
+- Saved decks (256 KB), replays (1 MB), match history, matchmaking and tournament
+  rows have size limits, added `NOT VALID` so existing rows are kept. Each owner
+  may keep at most 500 decks, 150 cards per deck, 500 replays, 2,000 matchmaking
+  records, 50 tournaments and 20,000 history rows; existing rows over a limit are
+  kept, only new inserts are refused. Replay sync keeps an account's newest 5
+  replays, as server-stored accounts already do.
+- Deleting an account no longer fails: opponents keep their history with the
+  link cleared, and the account's tournaments are removed with it.
+- `submit_verified_online_match` applies the rating rules above (ranked, two
+  different accounts, turn 3 or later, 5 per pair per 24 hours).
+- `submit_verified_online_match` counts each verified result once, stores a
+  `match_json` record the browser can sync, and replaces an unverified row with the
+  same match ID. Verified results saved earlier get their missing `match_json`
+  filled in; this is the migration's only data change.
+- A public `online_standings` view (security invoker) serves the leaderboard with
+  matches, wins, losses, draws and rating.
+
+### Multiplayer limits
+
+- Turn clock: 5 minutes per turn; it pauses while a player is disconnected.
+- Reconnecting: each player has 2 minutes of disconnected time for the whole match,
+  so repeated drops cannot stall the clock; when it runs out, the duel is forfeited.
+- Each connection may send 30 messages per 10 seconds; further messages are
+  refused, and a connection that sends twice that is disconnected (code 1008).
+- The browser reconnects with growing delays (1.2 s up to 15 s) instead of
+  retrying every second during an outage.
+- `/api/leaderboard` is cached for 30 seconds.
+
+### Deploying migrations
+
+The `deploy-production` job in `.github/workflows/ci.yml` runs `supabase db push` on
+every push to `main` when Supabase credentials are configured, so merging to `main`
+applies new migrations to the production database. Review a migration before
+merging it. To apply it by hand instead, run `npx supabase db push` after
+`npx supabase link`.
+
 ## Deployment setup
 
 The repository includes free-tier-oriented deployment configuration for GitHub,
@@ -177,8 +288,9 @@ Vercel, Supabase, and Render:
 
 - `vercel.json` builds the Vite app from `web/` and serves SPA routes correctly.
 - `render.yaml` deploys the Node WebSocket server as a free Render web service.
-- `.github/workflows/ci.yml` runs tests, lint, and build checks on every push,
-  then deploys `main` through Vercel and a Render deploy hook when secrets exist.
+- `.github/workflows/ci.yml` scans for committed secret-like values and runs tests,
+  lint, and build checks on every push, then deploys `main` through Vercel and a
+  Render deploy hook when secrets exist.
 - `supabase/migrations/202612130001_initial.sql` creates profiles, decks, match
   history, rankings, friends, matchmaking, tournaments, RLS, and a server-only
   verified-match RPC.
@@ -211,6 +323,12 @@ is externally verified. Ranks are updated only by the server-only Supabase RPC,
 and direct client writes to match-history/ranking tables are denied by RLS.
 
 ## Validation
+
+`npm test` includes `server/supabase-migrations.test.ts`, which applies every
+migration to an in-process Postgres ([PGlite](https://pglite.dev/)) with a stand-in
+for Supabase's `auth` schema and API roles, and checks row-level security, grants,
+the signup trigger and the verified-result function. It does not exercise Supabase
+Auth or the hosted API itself.
 
 ```sh
 cd web

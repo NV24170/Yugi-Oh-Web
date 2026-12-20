@@ -11,6 +11,10 @@ import {
 } from '../src/domain/replays.ts'
 import { AccountStore } from './accounts.ts'
 import { createDuelServer } from './index.ts'
+import { SupabaseIntegration } from './supabase.ts'
+
+// SQLite account tests must not pick up Supabase settings from the developer's shell.
+const noSupabase = () => new SupabaseIntegration({ client: null })
 
 function makeReplay(id: string, completedAt: number): DuelReplay {
   const deck = createEmptyDeck('Replay test deck')
@@ -84,7 +88,7 @@ test('account replay storage keeps the five most recent unique records', async (
 })
 
 test('account HTTP endpoints register, authenticate, reject cross-origin requests, and log out', async () => {
-  const server = createDuelServer({ staticRoot: null, databasePath: ':memory:' })
+  const server = createDuelServer({ staticRoot: null, databasePath: ':memory:', supabase: noSupabase() })
   const port = await server.listen(0, '127.0.0.1')
   const baseUrl = `http://127.0.0.1:${port}`
   try {
@@ -182,7 +186,7 @@ test('account HTTP endpoints register, authenticate, reject cross-origin request
 })
 
 test('account login attempts are rate-limited per connection', async () => {
-  const server = createDuelServer({ staticRoot: null, databasePath: ':memory:' })
+  const server = createDuelServer({ staticRoot: null, databasePath: ':memory:', supabase: noSupabase() })
   const port = await server.listen(0, '127.0.0.1')
   const baseUrl = `http://127.0.0.1:${port}`
   try {

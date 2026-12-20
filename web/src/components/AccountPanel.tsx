@@ -1,19 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { ArrowsClockwise, CheckCircle, SignOut, Trophy, UserPlus, Users, WarningCircle } from '@phosphor-icons/react'
+import {
+  escapeLikePattern,
+  isLeaderboardEntry,
+  isValidUsername,
+  pickProfileByUsername,
+  toLeaderboardEntries,
+  type LeaderboardEntry,
+} from '../domain/profiles.ts'
 import { getSupabaseApiBaseUrl, supabase } from '../domain/supabase.ts'
 
 export interface AccountInfo {
   id: string
   username: string
   createdAt: number
-}
-
-interface LeaderboardEntry {
-  rank: number
-  username: string
-  matches: number
-  wins: number
-  losses: number
-  draws: number
 }
 
 interface TournamentEntry {
@@ -48,20 +48,6 @@ function isAccount(value: unknown): value is AccountInfo {
     typeof account.username === 'string' &&
     typeof account.createdAt === 'number' &&
     Number.isFinite(account.createdAt)
-}
-
-function isLeaderboardEntry(value: unknown): value is LeaderboardEntry {
-  if (!value || typeof value !== 'object') return false
-  const entry = value as Record<string, unknown>
-  return typeof entry.rank === 'number' &&
-    Number.isSafeInteger(entry.rank) &&
-    entry.rank > 0 &&
-    typeof entry.username === 'string' &&
-    ['matches', 'wins', 'losses', 'draws'].every((key) =>
-      typeof entry[key] === 'number' &&
-      Number.isSafeInteger(entry[key]) &&
-      entry[key] >= 0,
-    )
 }
 
 export function AccountPanel({
@@ -150,6 +136,19 @@ export function AccountPanel({
     let active = true
     async function loadLeaderboard() {
       try {
+        if (supabase) {
+          // Read the public standings view directly: no cross-origin call to the game server.
+          const { data, error: standingsError } = await supabase
+            .from('online_standings')
+            .select('username, matches, wins, losses, draws, rating')
+            .order('rating', { ascending: false })
+            .order('wins', { ascending: false })
+            .order('username', { ascending: true })
+            .limit(50)
+          if (standingsError) throw standingsError
+          if (active) setLeaderboard(toLeaderboardEntries(data ?? []))
+          return
+        }
         const apiBaseUrl = getSupabaseApiBaseUrl()
         const response = await fetch(`${apiBaseUrl}/api/leaderboard`, { credentials: 'same-origin' })
         const result: unknown = await response.json()
@@ -267,13 +266,33 @@ export function AccountPanel({
     try {
       if (supabase) {
         if (registering) {
+          const requestedName = username.trim()
+          if (!isValidUsername(requestedName)) {
+            throw new Error('Username must be 3–24 letters, numbers, or underscores.')
+          }
+          const { data: taken, error: lookupError } = await supabase
+            .from('profiles')
+            .select('id, username')
+            .ilike('username', escapeLikePattern(requestedName))
+            .limit(5)
+          if (lookupError) throw lookupError
+          if (pickProfileByUsername(taken ?? [], requestedName)) {
+            throw new Error('That username is already registered.')
+          }
           const { data, error } = await supabase.auth.signUp({
             email,
             password,
-            options: { data: { username } },
+            options: { data: { username: requestedName } },
           })
           if (error) throw error
           if (!data.user) throw new Error('The server could not create the account.')
+          if (!data.session) {
+            // Email confirmation is enabled: the account exists but is not signed in yet.
+            setPassword('')
+            setRegistering(false)
+            setNotice('Check your email to confirm your account, then sign in.')
+            return
+          }
           const { data: profile } = await supabase
             .from('profiles')
             .select('username, created_at')
@@ -438,12 +457,13 @@ export function AccountPanel({
       if (sessionError) throw sessionError
       const session = sessionData.session
       if (!session) throw new Error('Sign in before inviting a friend.')
-      const { data: profile, error: profileError } = await supabase
+      const { data: candidates, error: profileError } = await supabase
         .from('profiles')
-        .select('id')
-        .ilike('username', name)
-        .maybeSingle()
+        .select('id, username')
+        .ilike('username', escapeLikePattern(name))
+        .limit(5)
       if (profileError) throw profileError
+      const profile = pickProfileByUsername(candidates ?? [], name)
       if (!profile) throw new Error('No duelist has that username.')
       if (profile.id === session.user.id) throw new Error('You cannot add yourself.')
       const { error } = await supabase
@@ -507,222 +527,283 @@ export function AccountPanel({
     }
   }
 
+  const syncBusy = busy || syncing || syncingMatches || syncingReplays
+
   return (
-    <section className="account-page panel">
-      <p className="eyebrow">PLAYER PROFILE</p>
-      {checking && !account ? (
-        <p role="status">Checking your account session…</p>
-      ) : account ? (
-        <div className="account-summary">
-          <h1>Welcome, {account.username}</h1>
-          <p>Account created {new Date(account.createdAt).toLocaleDateString()}.</p>
-          <p className="account-note">Choose when to synchronize decks, match history, and saved replays.</p>
-          <button
-            type="button"
-            className="button button-primary"
-            disabled={busy || syncing || syncingMatches || syncingReplays}
-            onClick={() => void syncDecks()}
-          >
-            {syncing ? 'Synchronizing…' : `Sync ${localDeckCount} deck${localDeckCount === 1 ? '' : 's'}`}
-          </button>
-          <button
-            type="button"
-            className="button button-quiet"
-            disabled={busy || syncing || syncingMatches || syncingReplays}
-            onClick={() => void syncMatches()}
-          >
-            {syncingMatches ? 'Synchronizing…' : `Sync ${localMatchCount} match result${localMatchCount === 1 ? '' : 's'}`}
-          </button>
-          <button
-            type="button"
-            className="button button-quiet"
-            disabled={busy || syncing || syncingMatches || syncingReplays}
-            onClick={() => void syncReplays()}
-          >
-            {syncingReplays ? 'Synchronizing…' : `Sync ${localReplayCount} replay${localReplayCount === 1 ? '' : 's'}`}
-          </button>
-          <button
-            type="button"
-            className="button button-quiet"
-            disabled={busy || syncing || syncingMatches || syncingReplays}
-            onClick={signOut}
-          >
-            {busy ? 'Signing out…' : 'Sign out'}
-          </button>
-        </div>
-      ) : (
-        <>
-          <h1>{registering ? 'Create your account' : 'Sign in'}</h1>
-          <p className="account-note">Use a unique username and a password of at least 12 characters. Accounts are stored by this game server.</p>
-          <form className="account-form" onSubmit={(event) => void submit(event)}>
-            {supabase && (
-              <>
-                <label htmlFor="account-email">Email</label>
-                <input
-                  id="account-email"
-                  type="email"
-                  autoComplete="email"
-                  maxLength={254}
-                  required
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                />
-              </>
-            )}
-            {(!supabase || registering) && (
-              <>
-                <label htmlFor="account-username">Username</label>
-                <input
-                  id="account-username"
-                  autoComplete="username"
-                  minLength={3}
-                  maxLength={24}
-                  pattern="[A-Za-z0-9_]{3,24}"
-                  required
-                  value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                />
-              </>
-            )}
-            <label htmlFor="account-password">Password</label>
-            <input
-              id="account-password"
-              type="password"
-              autoComplete={registering ? 'new-password' : 'current-password'}
-              minLength={registering ? 12 : undefined}
-              maxLength={128}
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-            <button type="submit" className="button button-primary" disabled={busy}>
-              {busy ? 'Please wait…' : registering ? 'Create account' : 'Sign in'}
-            </button>
-          </form>
-          <button
-            type="button"
-            className="text-button account-mode-toggle"
-            disabled={busy}
-            onClick={() => {
-              setRegistering((current) => !current)
-              setError('')
-              setNotice('')
-            }}
-          >
-            {registering ? 'Already have an account? Sign in.' : 'New here? Create an account.'}
-          </button>
-          {supabase && !registering && email.trim() && (
-            <button
-              type="button"
-              className="text-button account-mode-toggle"
-              disabled={busy}
-              onClick={() => void resetPassword()}
-            >
-              Forgot your password?
-            </button>
-          )}
-        </>
-      )}
-      <section className="leaderboard-section" aria-labelledby="leaderboard-heading">
-        <h2 id="leaderboard-heading">Casual online standings</h2>
-        <p className="account-note">
-          Results include server-recorded online duels only. Wins and losses update ratings.
-        </p>
-        {leaderboardLoading ? (
-          <p role="status">Loading standings…</p>
-        ) : leaderboardError ? (
-          <p className="online-error" role="alert">{leaderboardError}</p>
-        ) : leaderboard.length === 0 ? (
-          <p className="account-note">No completed online duels have been recorded yet.</p>
-        ) : (
-          <ol className="leaderboard-list">
-            {leaderboard.map((entry) => (
-              <li key={entry.username}>
-                <span className="leaderboard-rank">{entry.rank}</span>
-                <strong>{entry.username}</strong>
-                <span>{entry.wins}W - {entry.losses}L - {entry.draws}D</span>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
-      <section className="leaderboard-section" aria-labelledby="tournaments-heading">
-        <h2 id="tournaments-heading">Tournaments</h2>
-        {tournamentLoading ? (
-          <p role="status">Loading tournaments…</p>
-        ) : tournamentError ? (
-          <p className="online-error" role="alert">{tournamentError}</p>
-        ) : !supabase ? (
-          <p className="account-note">Tournament registration becomes available with Supabase configured.</p>
-        ) : tournaments.length === 0 ? (
-          <p className="account-note">No open tournaments are scheduled.</p>
-        ) : (
-          <ol className="leaderboard-list">
-            {tournaments.map((tournament) => (
-              <li key={tournament.id}>
-                <span className="leaderboard-rank">{tournament.status === 'active' ? 'LIVE' : 'OPEN'}</span>
-                <strong>{tournament.name}</strong>
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={busy || !account}
-                  onClick={() => void joinTournament(tournament.id)}
-                >
-                  Join
-                </button>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
-      <section className="leaderboard-section" aria-labelledby="friends-heading">
-        <h2 id="friends-heading">Friends</h2>
-        {friendLoading ? (
-          <p role="status">Loading friends…</p>
-        ) : friendError ? (
-          <p className="online-error" role="alert">{friendError}</p>
-        ) : !supabase ? (
-          <p className="account-note">Friend invitations require Supabase authentication.</p>
-        ) : (
-          <>
-            {account && (
-              <div className="account-form">
-                <label htmlFor="friend-username">Invite by username</label>
-                <input
-                  id="friend-username"
-                  maxLength={24}
-                  value={friendName}
-                  onChange={(event) => setFriendName(event.target.value)}
-                  placeholder="Duelist username"
-                />
+    <div className="account-page page">
+      <section className="account-main panel" aria-labelledby="account-heading">
+        <p className="eyebrow">Player profile</p>
+        {checking && !account ? (
+          <p className="loading-line" role="status"><span className="spinner" aria-hidden="true" /> Checking your account session…</p>
+        ) : account ? (
+          <div className="account-summary">
+            <div className="account-identity">
+              <span className="profile-avatar" aria-hidden="true">{account.username.slice(0, 2).toUpperCase()}</span>
+              <div>
+                <h1 id="account-heading">{account.username}</h1>
+                <p className="muted">Member since {new Date(account.createdAt).toLocaleDateString()}</p>
+              </div>
+            </div>
+            <div className="sync-group" role="group" aria-labelledby="sync-heading">
+              <h2 id="sync-heading" className="field-label">Sync from this device</h2>
+              <p className="account-note">Choose when to upload decks, match history and saved replays to your account.</p>
+              <div className="sync-actions">
                 <button
                   type="button"
                   className="button button-primary"
-                  disabled={busy || !friendName.trim()}
-                  onClick={() => void sendFriendRequest()}
+                  disabled={syncBusy}
+                  onClick={() => void syncDecks()}
                 >
-                  Send invitation
+                  <ArrowsClockwise aria-hidden="true" size={18} />
+                  {syncing ? 'Synchronizing…' : `Sync ${localDeckCount} deck${localDeckCount === 1 ? '' : 's'}`}
+                </button>
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  disabled={syncBusy}
+                  onClick={() => void syncMatches()}
+                >
+                  {syncingMatches ? 'Synchronizing…' : `Sync ${localMatchCount} match result${localMatchCount === 1 ? '' : 's'}`}
+                </button>
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  disabled={syncBusy}
+                  onClick={() => void syncReplays()}
+                >
+                  {syncingReplays ? 'Synchronizing…' : `Sync ${localReplayCount} replay${localReplayCount === 1 ? '' : 's'}`}
                 </button>
               </div>
-            )}
-            {friends.length === 0 ? (
-              <p className="account-note">No friend invitations or connections.</p>
-            ) : (
-              <ol className="leaderboard-list">
-                {friends.map((friend) => (
-                  <li key={`${friend.requesterId}:${friend.addresseeId}`}>
-                    <span className="leaderboard-rank">{friend.status.toUpperCase()}</span>
-                    <strong>{friend.requesterId === account?.id ? friend.addresseeId : friend.requesterId}</strong>
-                    <span />
-                  </li>
-                ))}
-              </ol>
-            )}
+            </div>
+            {error && <p className="online-error" role="alert"><WarningCircle aria-hidden="true" size={18} weight="fill" /> {error}</p>}
+            {notice && <p className="account-notice" role="status"><CheckCircle aria-hidden="true" size={18} weight="fill" /> {notice}</p>}
+            <button
+              type="button"
+              className="button button-danger-quiet sign-out-button"
+              disabled={syncBusy}
+              onClick={signOut}
+            >
+              <SignOut aria-hidden="true" size={18} />
+              {busy ? 'Signing out…' : 'Sign out'}
+            </button>
+          </div>
+        ) : (
+          <>
+            <h1 id="account-heading">{registering ? 'Create your account' : 'Sign in'}</h1>
+            <p className="account-note">
+              {registering
+                ? 'Pick a unique username and a password of at least 12 characters.'
+                : 'Sign in to save decks, match history and replays, and to play ranked.'}
+            </p>
+            <form className="account-form" onSubmit={(event) => void submit(event)}>
+              {supabase && (
+                <label className="field" htmlFor="account-email">
+                  <span className="field-label">Email</span>
+                  <input
+                    id="account-email"
+                    type="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    maxLength={254}
+                    required
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                  />
+                </label>
+              )}
+              {(!supabase || registering) && (
+                <label className="field" htmlFor="account-username">
+                  <span className="field-label">Username</span>
+                  <input
+                    id="account-username"
+                    autoComplete="username"
+                    minLength={3}
+                    maxLength={24}
+                    pattern="[A-Za-z0-9_]{3,24}"
+                    required
+                    aria-describedby="account-username-hint"
+                    value={username}
+                    onChange={(event) => setUsername(event.target.value)}
+                  />
+                  <span className="field-hint" id="account-username-hint">3–24 letters, numbers or underscores.</span>
+                </label>
+              )}
+              <label className="field" htmlFor="account-password">
+                <span className="field-label">Password</span>
+                <input
+                  id="account-password"
+                  type="password"
+                  autoComplete={registering ? 'new-password' : 'current-password'}
+                  minLength={registering ? 12 : undefined}
+                  maxLength={128}
+                  required
+                  aria-describedby={registering ? 'account-password-hint' : undefined}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                {registering && <span className="field-hint" id="account-password-hint">At least 12 characters.</span>}
+              </label>
+              {error && <p className="online-error" role="alert"><WarningCircle aria-hidden="true" size={18} weight="fill" /> {error}</p>}
+              {notice && <p className="account-notice" role="status"><CheckCircle aria-hidden="true" size={18} weight="fill" /> {notice}</p>}
+              <button type="submit" className="button button-primary button-lg" disabled={busy}>
+                {busy
+                  ? <><span className="spinner" aria-hidden="true" /> Please wait…</>
+                  : registering ? 'Create account' : 'Sign in'}
+              </button>
+            </form>
+            <div className="account-links">
+              <button
+                type="button"
+                className="text-button account-mode-toggle"
+                disabled={busy}
+                onClick={() => {
+                  setRegistering((current) => !current)
+                  setError('')
+                  setNotice('')
+                }}
+              >
+                {registering ? 'Already have an account? Sign in' : 'New here? Create an account'}
+              </button>
+              {supabase && !registering && email.trim() && (
+                <button
+                  type="button"
+                  className="text-button account-mode-toggle"
+                  disabled={busy}
+                  onClick={() => void resetPassword()}
+                >
+                  Forgot your password?
+                </button>
+              )}
+            </div>
           </>
         )}
       </section>
-      {error && <p className="online-error" role="alert">{error}</p>}
-      {notice && <p className="account-notice" role="status">{notice}</p>}
-    </section>
+
+      <div className="account-side">
+        <section className="leaderboard-section panel" aria-labelledby="leaderboard-heading">
+          <div className="panel-heading">
+            <h2 id="leaderboard-heading"><Trophy aria-hidden="true" size={20} /> Online standings</h2>
+          </div>
+          <p className="account-note">Server-recorded online duels only. Ratings change only in ranked games between two accounts.</p>
+          {leaderboardLoading ? (
+            <p className="loading-line" role="status"><span className="spinner" aria-hidden="true" /> Loading standings…</p>
+          ) : leaderboardError ? (
+            <p className="online-error" role="alert"><WarningCircle aria-hidden="true" size={18} weight="fill" /> {leaderboardError}</p>
+          ) : leaderboard.length === 0 ? (
+            <p className="empty-line">No completed online duels have been recorded yet.</p>
+          ) : (
+            <ol className="leaderboard-list">
+              {leaderboard.map((entry) => (
+                <li
+                  key={entry.username}
+                  className={[
+                    entry.rank <= 3 ? `top-rank rank-${entry.rank}` : '',
+                    account?.username === entry.username ? 'is-you' : '',
+                  ].filter(Boolean).join(' ') || undefined}
+                  aria-current={account?.username === entry.username ? 'true' : undefined}
+                >
+                  <span className="leaderboard-rank">{entry.rank}</span>
+                  <strong>
+                    {entry.username}
+                    {account?.username === entry.username && <span className="badge badge-primary you-badge">You</span>}
+                  </strong>
+                  <span className="leaderboard-record">
+                    {entry.wins}<small>W</small> {entry.losses}<small>L</small> {entry.draws}<small>D</small>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+
+        <section className="leaderboard-section panel" aria-labelledby="tournaments-heading">
+          <div className="panel-heading">
+            <h2 id="tournaments-heading"><Trophy aria-hidden="true" size={20} weight="fill" /> Tournaments</h2>
+          </div>
+          {tournamentLoading ? (
+            <p className="loading-line" role="status"><span className="spinner" aria-hidden="true" /> Loading tournaments…</p>
+          ) : tournamentError ? (
+            <p className="online-error" role="alert"><WarningCircle aria-hidden="true" size={18} weight="fill" /> {tournamentError}</p>
+          ) : !supabase ? (
+            <p className="empty-line">Tournament registration becomes available with Supabase configured.</p>
+          ) : tournaments.length === 0 ? (
+            <p className="empty-line">No open tournaments are scheduled.</p>
+          ) : (
+            <ol className="leaderboard-list">
+              {tournaments.map((tournament) => (
+                <li key={tournament.id}>
+                  <span className={`leaderboard-rank status-tag ${tournament.status === 'active' ? 'is-live' : ''}`}>
+                    {tournament.status === 'active' ? 'Live' : 'Open'}
+                  </span>
+                  <strong>{tournament.name}</strong>
+                  <button
+                    type="button"
+                    className="button button-quiet button-sm"
+                    disabled={busy || !account}
+                    title={account ? undefined : 'Sign in to join'}
+                    onClick={() => void joinTournament(tournament.id)}
+                  >
+                    Join
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+
+        <section className="leaderboard-section panel" aria-labelledby="friends-heading">
+          <div className="panel-heading">
+            <h2 id="friends-heading"><Users aria-hidden="true" size={20} /> Friends</h2>
+          </div>
+          {friendLoading ? (
+            <p className="loading-line" role="status"><span className="spinner" aria-hidden="true" /> Loading friends…</p>
+          ) : friendError ? (
+            <p className="online-error" role="alert"><WarningCircle aria-hidden="true" size={18} weight="fill" /> {friendError}</p>
+          ) : !supabase ? (
+            <p className="empty-line">Friend invitations require Supabase authentication.</p>
+          ) : (
+            <>
+              {account && (
+                <form
+                  className="code-form"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    if (!busy && friendName.trim()) void sendFriendRequest()
+                  }}
+                >
+                  <label className="field" htmlFor="friend-username">
+                    <span className="field-label">Invite by username</span>
+                    <input
+                      id="friend-username"
+                      maxLength={24}
+                      autoComplete="off"
+                      value={friendName}
+                      onChange={(event) => setFriendName(event.target.value)}
+                      placeholder="Duelist username"
+                    />
+                  </label>
+                  <button type="submit" className="button button-quiet" disabled={busy || !friendName.trim()}>
+                    <UserPlus aria-hidden="true" size={18} /> Invite
+                  </button>
+                </form>
+              )}
+              {friends.length === 0 ? (
+                <p className="empty-line">No friend invitations or connections yet.</p>
+              ) : (
+                <ol className="leaderboard-list">
+                  {friends.map((friend) => (
+                    <li key={`${friend.requesterId}:${friend.addresseeId}`}>
+                      <span className="leaderboard-rank status-tag">{friend.status}</span>
+                      <strong>{friend.requesterId === account?.id ? friend.addresseeId : friend.requesterId}</strong>
+                      <span />
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+    </div>
   )
 }

@@ -1,77 +1,247 @@
+/*
+ * Aegis Arena design tokens.
+ * Direction: an obsidian card archive. Gold marks interaction and selection, purple and
+ * midnight blue give ambient light, parchment is kept for reading surfaces.
+ * Source of truth: design-system/aegis-arena/MASTER.md ("Project adaptations").
+ * Contrast (WCAG 2.2) on panels (#191923): text 15.9:1, secondary text 7.3:1, gold 8.4:1, purple text 6.6:1.
+ */
 :root {
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #e7eaf4;
-  background: #080b14;
+  color-scheme: dark;
+
+  /* Surfaces */
+  --color-background: #101018;
+  --color-background-deep: #0a0a10;
+  --color-surface: #14141d;
+  --color-panel: #191923;
+  --color-panel-raised: #1f1e2b;
+  --color-interactive: #252333;
+  --color-interactive-hover: #2e2b40;
+
+  /* Text */
+  --color-foreground: #f4f0e8;
+  --color-muted-foreground: #aaa7b6;
+  --color-subtle-foreground: #908da0;
+
+  /* Brand and interaction: gold is the one interactive accent */
+  --color-primary: #d6ad58;
+  --color-primary-hover: #e6c57d;
+  --color-on-primary: #17130b;
+  --color-gold: #d6ad58;
+  --color-on-gold: #17130b;
+  --color-purple: #542a85;
+  --color-purple-text: #b99be6;
+  --color-midnight: #182a4a;
+  --color-ivory: #e8ddc5;
+  --color-on-ivory: #241d12;
+  --color-parchment-shade: #d9cbaa;
+  --color-parchment-edge: rgba(92, 66, 28, 0.22);
+  --color-crimson: #9e293d;
+  --color-blue: #6f8fd8;
+  --color-blue-text: #9db4ea;
+
+  /* Status (each is always paired with an icon or text) */
+  --color-success: #5fcf8f;
+  --color-warning: #eb9b4a;
+  --color-danger: #f08394;
+  --color-danger-strong: var(--color-crimson);
+  --color-info: var(--color-blue-text);
+
+  /* Lines */
+  --color-border: #2c2a3b;
+  --color-border-strong: #423d57;
+  --color-input-border: #5b5573;
+  --color-ring: #e6c57d;
+  --line-gold: color-mix(in srgb, var(--color-gold) 38%, transparent);
+
+  /* Tints derived from the palette, so components never hard-code rgba values */
+  --tint-primary: color-mix(in srgb, var(--color-primary) 13%, transparent);
+  --tint-primary-strong: color-mix(in srgb, var(--color-primary) 22%, transparent);
+  --tint-purple: color-mix(in srgb, var(--color-purple) 34%, transparent);
+  --tint-blue: color-mix(in srgb, var(--color-blue) 16%, transparent);
+  --tint-gold: color-mix(in srgb, var(--color-gold) 16%, transparent);
+  --tint-success: color-mix(in srgb, var(--color-success) 14%, transparent);
+  --tint-warning: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  --tint-danger: color-mix(in srgb, var(--color-danger) 14%, transparent);
+  --tint-white: rgba(244, 240, 232, 0.05);
+  --tint-white-strong: rgba(244, 240, 232, 0.09);
+
+  /* Duel sides: you are gold, the opponent is crimson. Always paired with a text label. */
+  --color-side-you: var(--color-primary);
+  --color-side-opponent: #e66a80;
+  --tint-side-opponent: color-mix(in srgb, var(--color-side-opponent) 14%, transparent);
+
+  /* Typography: Cinzel (inscription capitals) for display, DM Sans for reading and controls */
+  --font-heading: 'Cinzel', 'Trajan Pro', Georgia, serif;
+  --font-body: 'DM Sans', 'Segoe UI', system-ui, sans-serif;
+  --text-xs: 0.75rem;   /* 12px: captions and badges (minimum size) */
+  --text-sm: 0.875rem;  /* 14px: secondary text and controls */
+  --text-md: 1rem;      /* 16px: body and inputs */
+  --text-lg: 1.125rem;  /* 18px: card titles */
+  --text-xl: 1.25rem;   /* 20px: section headings */
+  --text-2xl: 1.5rem;   /* 24px: panel titles */
+  --text-3xl: 2rem;     /* 32px: page titles */
+  --text-4xl: clamp(2.25rem, 5vw, 3.5rem);
+
+  /* Spacing: 4px grid */
+  --space-2xs: 2px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+  --space-3xl: 64px;
+
+  /* Shape and elevation */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 8px 20px -6px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 18px 44px -10px rgba(0, 0, 0, 0.65);
+  --ring-primary: 0 0 0 2px var(--color-primary);
+
+  /* Motion: fast for feedback, base for state changes, slow for arrivals */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --duration-fast: 140ms;
+  --duration-base: 220ms;
+  --duration-slow: 360ms;
+
+  /* Layering */
+  --z-sticky: 10;
+  --z-nav: 40;
+  --z-dialog: 80;
+  --z-toast: 100;
+
+  /* Layout */
+  --container: 1280px;
+  --container-wide: 1520px;
+  --topbar-height: 64px;
+  --bottom-nav-height: 64px;
+
+  font-family: var(--font-body);
+  font-size: 100%;
+  line-height: 1.5;
+  color: var(--color-foreground);
+  background: var(--color-background);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-optical-sizing: auto;
-  font-weight: 400;
-
-  --bg: #080b14;
-  --surface: #0e1321;
-  --surface-raised: #131a2a;
-  --surface-soft: #111827;
-  --line: rgba(161, 177, 210, 0.13);
-  --line-bright: rgba(161, 177, 210, 0.24);
-  --text: #e7eaf4;
-  --muted: #8892a8;
-  --faint: #606b81;
-  --blue: #70a7ff;
-  --blue-strong: #4b85ed;
-  --purple: #a38bff;
-  --green: #67d5b3;
-  --red: #ff8291;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
 html {
   min-width: 320px;
   min-height: 100%;
-  background: var(--bg);
+  background: var(--color-background);
+  scroll-padding-top: calc(var(--topbar-height) + var(--space-md));
 }
 
 body {
   min-width: 320px;
-  min-height: 100vh;
+  min-height: 100dvh;
   margin: 0;
   background:
-    radial-gradient(ellipse at 47% -27%, rgba(52, 83, 153, 0.21), transparent 49%),
-    radial-gradient(ellipse at 100% 70%, rgba(83, 52, 144, 0.08), transparent 36%),
-    var(--bg);
+    radial-gradient(ellipse 60% 45% at 8% -10%, color-mix(in srgb, var(--color-purple) 38%, transparent), transparent 70%),
+    radial-gradient(ellipse 55% 45% at 100% 110%, color-mix(in srgb, var(--color-midnight) 70%, transparent), transparent 70%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%23d6ad58' stroke-opacity='0.045'%3E%3Cpath d='M36 4 68 36 36 68 4 36Z'/%3E%3Ccircle cx='36' cy='36' r='9'/%3E%3Cpath d='M0 0h72v72H0z'/%3E%3C/g%3E%3C/svg%3E"),
+    var(--color-background);
+  background-attachment: fixed;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
 }
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
-}
-
-button {
   color: inherit;
 }
 
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 3px;
+button,
+select,
+[role='tab'],
+a {
+  touch-action: manipulation;
+}
+
+button:not(:disabled),
+select:not(:disabled),
+summary,
+a {
+  cursor: pointer;
 }
 
 button:disabled {
   cursor: not-allowed;
 }
 
+a {
+  color: var(--color-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 3px;
+}
+
 ::selection {
-  color: #fff;
-  background: rgba(98, 137, 245, 0.45);
+  color: var(--color-on-primary);
+  background: var(--color-primary);
 }
 
 #root {
-  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

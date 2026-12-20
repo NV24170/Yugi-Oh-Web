@@ -590,9 +590,12 @@ export function playAiTurn(
   const mayBattle = state.playerTurns[1] > 0 || state.firstPlayer !== 1
   if (mayBattle) {
     state = advancePhase(state)
+    // Advanced AI attacks weakest first: a weak attacker clears a blocker (destroying a
+    // Defense Position monster deals no damage) and the strongest is left for direct damage.
+    const order = difficulty === 'advanced' ? 1 : -1
     const attackers = [...state.players[1].monsters]
       .filter((monster) => monster.position === 'attack')
-      .sort((a, b) => (b.definition.attack ?? 0) - (a.definition.attack ?? 0))
+      .sort((a, b) => order * ((a.definition.attack ?? 0) - (b.definition.attack ?? 0)))
 
     for (const attacker of attackers) {
       if (state.gameOver) break
