@@ -1,24 +1,120 @@
-import { Cube, ImageBroken, Lightning, ShieldStar, Sparkle, Star, Sword } from '@phosphor-icons/react'
+import {
+  Anchor,
+  Axe,
+  Bird,
+  Bone,
+  Brain,
+  BugBeetle,
+  Campfire,
+  Circuitry,
+  CloudLightning,
+  Crown,
+  Cube,
+  Diamond,
+  Drop,
+  Egg,
+  Eye,
+  FastForward,
+  Feather,
+  Fire,
+  Fish,
+  Flame,
+  GearSix,
+  Ghost,
+  Globe,
+  HandsPraying,
+  ImageBroken,
+  Infinity as InfinityIcon,
+  Leaf,
+  Lightning,
+  MagicWand,
+  Moon,
+  Mountains,
+  PawPrint,
+  Prohibit,
+  Shield,
+  ShieldStar,
+  Skull,
+  Sparkle,
+  Star,
+  StarFour,
+  Sun,
+  SunHorizon,
+  Sword,
+  Tornado,
+  Waves,
+  Wind,
+  type Icon,
+} from '@phosphor-icons/react'
+import { createElement } from 'react'
 import type { CardDefinition } from '../domain/cards.ts'
 import { attributeKey, cardKind, levelLabel, type CardKind } from '../domain/presentation.ts'
 
-function KindIcon({ kind, size }: { kind: CardKind; size: number }) {
-  if (kind === 'spell') return <Sparkle size={size} weight="duotone" />
-  if (kind === 'trap') return <ShieldStar size={size} weight="duotone" />
-  if (kind === 'extra') return <Cube size={size} weight="duotone" />
-  if (kind === 'effect') return <Lightning size={size} weight="duotone" />
-  return <Sword size={size} weight="duotone" />
+const KIND_ICONS: Record<CardKind, Icon> = {
+  monster: Sword,
+  effect: Lightning,
+  spell: Sparkle,
+  trap: ShieldStar,
+  extra: Cube,
 }
 
+/** Monster types, plus the Spell/Trap property YGOPRODeck also stores in `race`. Anything unlisted falls back to the card family icon. */
+const RACE_ICONS = new Map<string, Icon>([
+  ['Aqua', Drop],
+  ['Beast', PawPrint],
+  ['Beast-Warrior', Axe],
+  ['Creator God', SunHorizon],
+  ['Cyberse', Circuitry],
+  ['Dinosaur', Bone],
+  ['Divine-Beast', Crown],
+  ['Dragon', Fire],
+  ['Fairy', Feather],
+  ['Fiend', Ghost],
+  ['Fish', Fish],
+  ['Illusion', Eye],
+  ['Insect', BugBeetle],
+  ['Machine', GearSix],
+  ['Plant', Leaf],
+  ['Psychic', Brain],
+  ['Pyro', Campfire],
+  ['Reptile', Egg],
+  ['Rock', Diamond],
+  ['Sea Serpent', Anchor],
+  ['Spellcaster', MagicWand],
+  ['Thunder', CloudLightning],
+  ['Warrior', Sword],
+  ['Winged Beast', Bird],
+  ['Wyrm', Tornado],
+  ['Zombie', Skull],
+  ['Field', Globe],
+  ['Equip', Shield],
+  ['Continuous', InfinityIcon],
+  ['Quick-Play', FastForward],
+  ['Ritual', HandsPraying],
+  ['Counter', Prohibit],
+])
+
+const ATTRIBUTE_ICONS = new Map<string, Icon>([
+  ['LIGHT', Sun],
+  ['DARK', Moon],
+  ['FIRE', Flame],
+  ['WATER', Waves],
+  ['WIND', Wind],
+  ['EARTH', Mountains],
+  ['DIVINE', StarFour],
+])
+
 /**
- * The original Aegis card emblem: an attribute-tinted window with the card family's icon.
- * Card artwork is not part of the card data, so this deliberately stands in for it.
+ * The original Aegis card emblem: an attribute-tinted window with an icon for the card's
+ * monster type (or Spell/Trap property). Card artwork is not part of the card data, so this
+ * deliberately stands in for it.
  */
 export function CardEmblem({ card, size = 36 }: { card: CardDefinition; size?: number }) {
   const kind = cardKind(card)
+  const glyph = RACE_ICONS.get(card.race ?? '') ?? KIND_ICONS[kind]
   return (
     <span className={`card-emblem kind-${kind}`} data-attribute={attributeKey(card)} aria-hidden="true">
-      <KindIcon kind={kind} size={size} />
+      {createElement(glyph, { size, weight: 'duotone' })}
     </span>
   )
 }
@@ -36,11 +132,17 @@ export function CardThumb({ card }: { card: CardDefinition }) {
 export function CardFace({ card, headingId }: { card: CardDefinition; headingId: string }) {
   const level = levelLabel(card)
   const stars = card.level !== undefined && level?.startsWith('Level') ? Math.min(card.level, 13) : 0
+  const attributeGlyph = card.attribute ? ATTRIBUTE_ICONS.get(card.attribute) : undefined
   return (
     <div className={`card-face kind-${cardKind(card)}`} data-attribute={attributeKey(card)}>
       <div className="card-face-plate">
         <h3 id={headingId}>{card.name}</h3>
-        {card.attribute && <span className="card-face-attribute">{card.attribute}</span>}
+        {card.attribute && (
+          <span className="card-face-attribute">
+            {attributeGlyph && createElement(attributeGlyph, { 'aria-hidden': true, size: 13, weight: 'fill' })}
+            {card.attribute}
+          </span>
+        )}
       </div>
       {level && (
         <p className="card-face-level">
@@ -53,7 +155,7 @@ export function CardFace({ card, headingId }: { card: CardDefinition; headingId:
         </p>
       )}
       <div className="card-face-art">
-        <CardEmblem card={card} size={64} />
+        <CardEmblem card={card} size={72} />
         <span className="card-face-art-note">
           <ImageBroken aria-hidden="true" size={14} /> Artwork not in card data
         </span>
