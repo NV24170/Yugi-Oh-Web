@@ -85,6 +85,13 @@ function makePlayer(
   }
 }
 
+/** Solo duels call the human player "You", which takes the plain verb ("You draw", not "You draws"). */
+const YOU = 'You'
+
+function says(name: string, thirdPerson: string, secondPerson: string): string {
+  return `${name} ${name === YOU ? secondPerson : thirdPerson}`
+}
+
 function log(state: DuelState, message: string): void {
   state.logs = [message, ...state.logs].slice(0, 60)
 }
@@ -119,11 +126,11 @@ function drawOne(state: DuelState, playerId: PlayerId): void {
     state.gameOver = true
     state.phase = 'finished'
     state.winner = playerId === 0 ? 1 : 0
-    log(state, `${player.name} could not draw and loses the duel.`)
+    log(state, says(player.name, 'could not draw and loses the duel.', 'could not draw and lose the duel.'))
     return
   }
   player.hand.push(card)
-  log(state, `${player.name} draws a card.`)
+  log(state, says(player.name, 'draws a card.', 'draw a card.'))
 }
 
 export function createDuel(
@@ -134,7 +141,7 @@ export function createDuel(
   assertDuelDeck(playerDeck)
   assertDuelDeck(opponentDeck)
   const players: [DuelPlayer, DuelPlayer] = [
-    makePlayer(0, 'You', playerDeck, random),
+    makePlayer(0, YOU, playerDeck, random),
     makePlayer(1, 'Training AI', opponentDeck, random),
   ]
 
@@ -213,8 +220,8 @@ function summonMonster(
   log(
     state,
     position === 'set'
-      ? `${player.name} Sets a monster in Defense Position.`
-      : `${player.name} Normal Summons ${card.definition.name}.`,
+      ? says(player.name, 'Sets a monster in Defense Position.', 'Set a monster in Defense Position.')
+      : says(player.name, `Normal Summons ${card.definition.name}.`, `Normal Summon ${card.definition.name}.`),
   )
   return state
 }
@@ -289,7 +296,7 @@ export function surrender(original: DuelState, playerId: PlayerId): DuelState {
   state.gameOver = true
   state.phase = 'finished'
   state.winner = playerId === 0 ? 1 : 0
-  log(state, `${state.players[playerId].name} surrenders.`)
+  log(state, says(state.players[playerId].name, 'surrenders.', 'surrender.'))
   return state
 }
 
@@ -320,7 +327,7 @@ export function advancePhase(original: DuelState): DuelState {
     end: 'the End Phase',
     finished: 'the end of the Duel',
   }
-  log(state, `${state.players[state.currentPlayer].name} enters ${phaseName[state.phase]}.`)
+  log(state, says(state.players[state.currentPlayer].name, `enters ${phaseName[state.phase]}.`, `enter ${phaseName[state.phase]}.`))
   return state
 }
 
@@ -341,14 +348,14 @@ function applyBattleDamage(state: DuelState, playerId: PlayerId, damage: number)
   if (damage <= 0) return
   const player = state.players[playerId]
   player.lifePoints = Math.max(0, player.lifePoints - damage)
-  log(state, `${player.name} takes ${damage.toLocaleString()} battle damage.`)
+  log(state, says(player.name, `takes ${damage.toLocaleString()} battle damage.`, `take ${damage.toLocaleString()} battle damage.`))
   if (player.lifePoints === 0) {
     const opposingPlayer = playerId === 0 ? 1 : 0
     const opposingLifePoints = state.players[opposingPlayer].lifePoints
     state.gameOver = true
     state.phase = 'finished'
     state.winner = opposingLifePoints === 0 ? null : opposingPlayer
-    log(state, state.winner === null ? 'The duel ends in a draw.' : `${state.players[opposingPlayer].name} wins the duel.`)
+    log(state, state.winner === null ? 'The duel ends in a draw.' : says(state.players[opposingPlayer].name, 'wins the duel.', 'win the duel.'))
   }
 }
 
@@ -432,7 +439,8 @@ export function endTurn(original: DuelState): DuelState {
   state.turn += 1
   state.phase = 'draw'
   state.normalSummonUsed = false
-  log(state, `${state.players[state.currentPlayer].name}'s turn begins.`)
+  const turnOwner = state.players[state.currentPlayer].name
+  log(state, `${turnOwner === YOU ? 'Your' : `${turnOwner}'s`} turn begins.`)
   drawOne(state, state.currentPlayer)
   return state
 }
