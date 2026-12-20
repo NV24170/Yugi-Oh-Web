@@ -10,7 +10,9 @@ import {
   formatRelativeTime,
   groupDeckSection,
   kindLabel,
+  levelLabel,
   recentDecks,
+  sortCards,
   summarizeMatches,
 } from './presentation.ts'
 
@@ -89,4 +91,25 @@ test('card labels and attribute keys come from existing card fields only', () =>
   assert.equal(kindLabel({ type: 'Fusion Monster' }), 'Extra Deck')
   assert.equal(attributeKey({ attribute: 'DARK' }), 'dark')
   assert.equal(attributeKey({ attribute: undefined }), undefined)
+})
+
+test('level label names ranks and link ratings', () => {
+  assert.equal(levelLabel({ type: 'Normal Monster', level: 4 }), 'Level 4')
+  assert.equal(levelLabel({ type: 'XYZ Monster', level: 4 }), 'Rank 4')
+  assert.equal(levelLabel({ type: 'Link Monster', level: 2 }), 'Link 2')
+  assert.equal(levelLabel({ type: 'Spell Card' }), null)
+})
+
+test('sortCards sorts a copy, keeps ties in order and puts missing stats last', () => {
+  const cards: CardDefinition[] = [
+    { ...card(1), name: 'Beta', attack: 1500 },
+    { ...card(2, 'Spell Card'), name: 'alpha' },
+    { ...card(3), name: 'Gamma', attack: 1500 },
+    { ...card(4), name: 'Delta', attack: 2000 },
+  ]
+  assert.deepEqual(sortCards(cards, 'attack').map((item) => item.id), [4, 1, 3, 2])
+  assert.deepEqual(sortCards(cards, 'name').map((item) => item.id), [2, 1, 4, 3])
+  assert.deepEqual(sortCards(cards, 'name-desc').map((item) => item.id), [3, 4, 1, 2])
+  assert.deepEqual(sortCards(cards, 'database').map((item) => item.id), [1, 2, 3, 4])
+  assert.deepEqual(cards.map((item) => item.id), [1, 2, 3, 4])
 })

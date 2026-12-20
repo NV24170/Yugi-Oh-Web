@@ -81,7 +81,7 @@ main:focus {
   position: sticky;
   top: 0;
   z-index: var(--z-nav);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--line-gold);
   background: color-mix(in srgb, var(--color-background) 88%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -320,8 +320,9 @@ main:focus {
 .panel {
   padding: var(--space-lg);
   border: 1px solid var(--color-border);
+  border-top-color: color-mix(in srgb, var(--color-gold) 26%, var(--color-border));
   border-radius: var(--radius-lg);
-  background: var(--color-panel);
+  background: linear-gradient(180deg, var(--color-panel-raised), var(--color-panel) 160px);
   box-shadow: var(--shadow-sm);
 }
 
@@ -669,7 +670,7 @@ textarea::placeholder {
 select {
   padding-right: 40px;
   appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 256 256'%3E%3Cpath fill='%2343D9F5' d='M213.66 101.66l-80 80a8 8 0 0 1-11.32 0l-80-80a8 8 0 0 1 11.32-11.32L128 164.69l74.34-74.35a8 8 0 0 1 11.32 11.32Z'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 256 256'%3E%3Cpath fill='%23D6AD58' d='M213.66 101.66l-80 80a8 8 0 0 1-11.32 0l-80-80a8 8 0 0 1 11.32-11.32L128 164.69l74.34-74.35a8 8 0 0 1 11.32 11.32Z'/%3E%3C/svg%3E");
   background-position: right 12px center;
   background-repeat: no-repeat;
   background-size: 16px;

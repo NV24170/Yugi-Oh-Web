@@ -1,66 +1,77 @@
 /*
  * Aegis Arena design tokens.
- * Direction: deep navy surfaces, cyan and electric-blue interaction, restrained gold emphasis.
+ * Direction: an obsidian card archive. Gold marks interaction and selection, purple and
+ * midnight blue give ambient light, parchment is kept for reading surfaces.
  * Source of truth: design-system/aegis-arena/MASTER.md ("Project adaptations").
- * Contrast (WCAG 2.2): text 15.5:1, secondary text 7.4:1, cyan 10.1:1, gold 8.7:1 on panels.
+ * Contrast (WCAG 2.2) on panels (#191923): text 15.9:1, secondary text 7.3:1, gold 8.4:1, purple text 6.6:1.
  */
 :root {
   color-scheme: dark;
 
   /* Surfaces */
-  --color-background: #080d16;
-  --color-background-deep: #060a12;
-  --color-surface: #0d1522;
-  --color-panel: #121d2d;
-  --color-panel-raised: #16233a;
-  --color-interactive: #192a40;
-  --color-interactive-hover: #20344f;
+  --color-background: #101018;
+  --color-background-deep: #0a0a10;
+  --color-surface: #14141d;
+  --color-panel: #191923;
+  --color-panel-raised: #1f1e2b;
+  --color-interactive: #252333;
+  --color-interactive-hover: #2e2b40;
 
   /* Text */
-  --color-foreground: #f0f5fc;
-  --color-muted-foreground: #9eadc2;
-  --color-subtle-foreground: #8193ab;
+  --color-foreground: #f4f0e8;
+  --color-muted-foreground: #aaa7b6;
+  --color-subtle-foreground: #908da0;
 
-  /* Brand and interaction */
-  --color-primary: #43d9f5;
-  --color-primary-hover: #7ae6fa;
-  --color-on-primary: #061019;
-  --color-blue: #628bff;
-  --color-blue-text: #7fa0ff;
-  --color-gold: #d9b56d;
-  --color-on-gold: #080d16;
+  /* Brand and interaction: gold is the one interactive accent */
+  --color-primary: #d6ad58;
+  --color-primary-hover: #e6c57d;
+  --color-on-primary: #17130b;
+  --color-gold: #d6ad58;
+  --color-on-gold: #17130b;
+  --color-purple: #542a85;
+  --color-purple-text: #b99be6;
+  --color-midnight: #182a4a;
+  --color-ivory: #e8ddc5;
+  --color-on-ivory: #241d12;
+  --color-parchment-shade: #d9cbaa;
+  --color-parchment-edge: rgba(92, 66, 28, 0.22);
+  --color-crimson: #9e293d;
+  --color-blue: #6f8fd8;
+  --color-blue-text: #9db4ea;
 
   /* Status (each is always paired with an icon or text) */
-  --color-success: #3dd68c;
-  --color-warning: #f5b83d;
-  --color-danger: #ff7a7a;
-  --color-danger-strong: #e5484d;
+  --color-success: #5fcf8f;
+  --color-warning: #eb9b4a;
+  --color-danger: #f08394;
+  --color-danger-strong: var(--color-crimson);
   --color-info: var(--color-blue-text);
 
   /* Lines */
-  --color-border: #26374b;
-  --color-border-strong: #34506e;
-  --color-input-border: #4a6584;
-  --color-ring: #43d9f5;
+  --color-border: #2c2a3b;
+  --color-border-strong: #423d57;
+  --color-input-border: #5b5573;
+  --color-ring: #e6c57d;
+  --line-gold: color-mix(in srgb, var(--color-gold) 38%, transparent);
 
   /* Tints derived from the palette, so components never hard-code rgba values */
-  --tint-primary: color-mix(in srgb, var(--color-primary) 14%, transparent);
-  --tint-primary-strong: color-mix(in srgb, var(--color-primary) 24%, transparent);
+  --tint-primary: color-mix(in srgb, var(--color-primary) 13%, transparent);
+  --tint-primary-strong: color-mix(in srgb, var(--color-primary) 22%, transparent);
+  --tint-purple: color-mix(in srgb, var(--color-purple) 34%, transparent);
   --tint-blue: color-mix(in srgb, var(--color-blue) 16%, transparent);
   --tint-gold: color-mix(in srgb, var(--color-gold) 16%, transparent);
   --tint-success: color-mix(in srgb, var(--color-success) 14%, transparent);
   --tint-warning: color-mix(in srgb, var(--color-warning) 14%, transparent);
   --tint-danger: color-mix(in srgb, var(--color-danger) 14%, transparent);
-  --tint-white: rgba(240, 245, 252, 0.05);
-  --tint-white-strong: rgba(240, 245, 252, 0.09);
+  --tint-white: rgba(244, 240, 232, 0.05);
+  --tint-white-strong: rgba(244, 240, 232, 0.09);
 
-  /* Duel sides: you are cyan, the opponent is rose. Always paired with a text label. */
+  /* Duel sides: you are gold, the opponent is crimson. Always paired with a text label. */
   --color-side-you: var(--color-primary);
-  --color-side-opponent: #fb7185;
+  --color-side-opponent: #e66a80;
   --tint-side-opponent: color-mix(in srgb, var(--color-side-opponent) 14%, transparent);
 
-  /* Typography (UI UX Pro Max pairing "Tech Startup": Space Grotesk + DM Sans) */
-  --font-heading: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+  /* Typography: Cinzel (inscription capitals) for display, DM Sans for reading and controls */
+  --font-heading: 'Cinzel', 'Trajan Pro', Georgia, serif;
   --font-body: 'DM Sans', 'Segoe UI', system-ui, sans-serif;
   --text-xs: 0.75rem;   /* 12px: captions and badges (minimum size) */
   --text-sm: 0.875rem;  /* 14px: secondary text and controls */
@@ -141,7 +152,9 @@ body {
   min-height: 100dvh;
   margin: 0;
   background:
-    radial-gradient(ellipse 70% 40% at 50% -8%, color-mix(in srgb, var(--color-blue) 12%, transparent), transparent 70%),
+    radial-gradient(ellipse 60% 45% at 8% -10%, color-mix(in srgb, var(--color-purple) 38%, transparent), transparent 70%),
+    radial-gradient(ellipse 55% 45% at 100% 110%, color-mix(in srgb, var(--color-midnight) 70%, transparent), transparent 70%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%23d6ad58' stroke-opacity='0.045'%3E%3Cpath d='M36 4 68 36 36 68 4 36Z'/%3E%3Ccircle cx='36' cy='36' r='9'/%3E%3Cpath d='M0 0h72v72H0z'/%3E%3C/g%3E%3C/svg%3E"),
     var(--color-background);
   background-attachment: fixed;
 }
@@ -154,7 +167,7 @@ h4 {
   font-family: var(--font-heading);
   font-weight: 600;
   line-height: 1.2;
-  letter-spacing: -0.01em;
+  letter-spacing: 0.02em;
   text-wrap: balance;
 }
 
