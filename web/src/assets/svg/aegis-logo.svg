@@ -1,26 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 110" role="img" aria-label="Aegis Arena logo">
   <defs>
     <linearGradient id="aegis-logo-gold" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#fff2a6"/>
-      <stop offset=".5" stop-color="#ffd700"/>
+      <stop stop-color="#f4ead2"/>
+      <stop offset=".5" stop-color="#f0dca8"/>
       <stop offset="1" stop-color="#a87808"/>
     </linearGradient>
     <linearGradient id="aegis-logo-cyan" x1="0" y1="0" x2="1" y2="0">
-      <stop stop-color="#00f0ff"/>
-      <stop offset="1" stop-color="#9d7cff"/>
+      <stop stop-color="#d6ad58"/>
+      <stop offset="1" stop-color="#a98ae0"/>
     </linearGradient>
   </defs>
   <g transform="translate(55 55)">
     <circle r="44" fill="none" stroke="url(#aegis-logo-cyan)" stroke-width="1.5" stroke-dasharray="14 6 4 6"/>
-    <polygon points="0,-42 36,-21 36,21 0,42 -36,21 -36,-21" fill="#0b0b18" stroke="#00f0ff" stroke-width="1.5"/>
-    <polygon points="-24,-18 24,-18 0,26" fill="url(#aegis-logo-gold)" stroke="#fff2a6"/>
+    <polygon points="0,-42 36,-21 36,21 0,42 -36,21 -36,-21" fill="#0b0b18" stroke="#d6ad58" stroke-width="1.5"/>
+    <polygon points="-24,-18 24,-18 0,26" fill="url(#aegis-logo-gold)" stroke="#f4ead2"/>
     <polygon points="-16,-14 16,-14 0,16" fill="#0d0d1a"/>
-    <path d="M-11,-5 Q0,-13 11,-5 Q0,3 -11,-5Z" fill="none" stroke="#00f0ff" stroke-width="1.8"/>
-    <circle cx="0" cy="-5" r="3" fill="#ffd700"/>
+    <path d="M-11,-5 Q0,-13 11,-5 Q0,3 -11,-5Z" fill="none" stroke="#d6ad58" stroke-width="1.8"/>
+    <circle cx="0" cy="-5" r="3" fill="#f0dca8"/>
   </g>
   <g transform="translate(116 48)">
     <text x="0" y="0" fill="#fff" font-family="Segoe UI,Arial,sans-serif" font-size="34" font-weight="900" letter-spacing="4">AEGIS</text>
     <polygon points="0,10 265,10 255,14 0,14" fill="url(#aegis-logo-cyan)"/>
-    <text x="2" y="30" fill="#00f0ff" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="700" letter-spacing="5.5">ARENA SIMULATOR</text>
+    <text x="2" y="30" fill="#d6ad58" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="700" letter-spacing="5.5">ARENA SIMULATOR</text>
   </g>
 </svg>

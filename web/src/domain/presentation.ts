@@ -18,6 +18,36 @@ export function isMonsterCard(card: Pick<CardDefinition, 'type'>): boolean {
   return kind === 'monster' || kind === 'effect' || kind === 'extra'
 }
 
+/** "Level 4", "Rank 4" or "Link 2", or null for cards without a level. */
+export function levelLabel(card: Pick<CardDefinition, 'type' | 'level'>): string | null {
+  if (card.level === undefined) return null
+  if (card.type.includes('XYZ')) return `Rank ${card.level}`
+  if (card.type.includes('Link')) return `Link ${card.level}`
+  return `Level ${card.level}`
+}
+
+export type CardSortKey = 'database' | 'name' | 'name-desc' | 'attack' | 'defense' | 'level'
+
+export const CARD_SORT_OPTIONS: readonly { key: CardSortKey; label: string }[] = [
+  { key: 'database', label: 'Database order' },
+  { key: 'name', label: 'Name, A to Z' },
+  { key: 'name-desc', label: 'Name, Z to A' },
+  { key: 'attack', label: 'ATK, highest first' },
+  { key: 'defense', label: 'DEF, highest first' },
+  { key: 'level', label: 'Level, highest first' },
+]
+
+/** Sorted copy of a card list. Cards without the sorted stat (Spells, Traps) go last; ties keep their order. */
+export function sortCards(cards: readonly CardDefinition[], key: CardSortKey): CardDefinition[] {
+  if (key === 'database') return [...cards]
+  if (key === 'name' || key === 'name-desc') {
+    const direction = key === 'name' ? 1 : -1
+    return [...cards].sort((first, second) => direction * first.name.localeCompare(second.name))
+  }
+  const field = key === 'attack' ? 'attack' : key === 'defense' ? 'defense' : 'level'
+  return [...cards].sort((first, second) => (second[field] ?? -1) - (first[field] ?? -1))
+}
+
 /** Lower-case attribute used to tint card emblems, e.g. "dark". */
 export function attributeKey(card: Pick<CardDefinition, 'attribute'>): string | undefined {
   return card.attribute?.toLowerCase()
