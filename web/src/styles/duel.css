@@ -374,10 +374,10 @@
   white-space: nowrap;
 }
 
-/* The picture takes at least half the card; text keeps to its own rows. */
+/* The picture takes the room the name and stats leave; they must stay readable. */
 .field-card .card-emblem,
 .hand-card .card-emblem {
-  min-height: 50%;
+  min-height: 0;
   flex: 1 1 auto;
 }
 
