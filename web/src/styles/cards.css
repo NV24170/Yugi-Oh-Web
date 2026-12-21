@@ -1,6 +1,6 @@
 /*
  * Aegis Arena: shared card presentation (Deck Studio, duel board, replays).
- * The card data carries no artwork, so every card uses an original Aegis emblem and says so.
+ * The card data carries no artwork, so every card draws an original generated picture and says so.
  * Colour always accompanies printed text (type line, attribute, ATK/DEF).
  */
 
@@ -43,10 +43,40 @@
   pointer-events: none;
 }
 
-.card-emblem svg {
+/* The type figure: sized as a share of the window (56%), so it reads from list thumbnails up. */
+.card-emblem .card-figure {
   position: relative;
+  z-index: 2;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
+}
+
+/* Level frame: corner brackets from Level 5, a double rule from Level 7. Drawn here, not in the
+   art, so it follows the window's shape instead of being cropped with the picture. */
+.card-emblem[data-border='corners']::before,
+.card-emblem[data-border='double']::before {
+  --frame: color-mix(in srgb, var(--color-gold) 72%, transparent);
+  --arm: 22%;
+  position: absolute;
+  inset: 6%;
   z-index: 1;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+  background:
+    linear-gradient(var(--frame), var(--frame)) left top / var(--arm) 1.5px,
+    linear-gradient(var(--frame), var(--frame)) left top / 1.5px var(--arm),
+    linear-gradient(var(--frame), var(--frame)) right top / var(--arm) 1.5px,
+    linear-gradient(var(--frame), var(--frame)) right top / 1.5px var(--arm),
+    linear-gradient(var(--frame), var(--frame)) left bottom / var(--arm) 1.5px,
+    linear-gradient(var(--frame), var(--frame)) left bottom / 1.5px var(--arm),
+    linear-gradient(var(--frame), var(--frame)) right bottom / var(--arm) 1.5px,
+    linear-gradient(var(--frame), var(--frame)) right bottom / 1.5px var(--arm);
+  background-repeat: no-repeat;
+  content: '';
+  pointer-events: none;
+}
+
+.card-emblem[data-border='double']::before {
+  border: 1px solid color-mix(in srgb, var(--color-gold) 32%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--color-gold) 22%, transparent);
+  outline-offset: 3px;
 }
 
 .card-stats {
@@ -74,7 +104,7 @@
   display: block;
   width: 36px;
   flex-shrink: 0;
-  aspect-ratio: 59 / 86;
+  aspect-ratio: var(--card-ratio);
   padding: 2px;
   border: 1px solid color-mix(in srgb, var(--kind) 55%, var(--color-border));
   border-radius: var(--radius-xs);
@@ -112,7 +142,7 @@
   flex-direction: column;
   gap: 8px;
   margin-inline: auto;
-  aspect-ratio: 59 / 86;
+  aspect-ratio: var(--card-ratio);
   padding: 12px;
   border: 1px solid var(--line-gold);
   border-radius: 12px;
@@ -193,8 +223,9 @@
 
 .card-face-art-note {
   position: absolute;
+  z-index: 3;
+  right: 6px;
   bottom: 6px;
-  left: 50%;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -204,10 +235,14 @@
   background: color-mix(in srgb, var(--color-background-deep) 85%, transparent);
   font-size: var(--text-xs);
   white-space: nowrap;
-  transform: translateX(-50%);
 }
 
 .card-face-type {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 8px;
   margin: 0;
   padding: 4px 2px 0;
   border-top: 1px solid color-mix(in srgb, var(--color-gold) 24%, transparent);

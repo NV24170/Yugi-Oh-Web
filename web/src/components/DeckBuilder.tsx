@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type Keybo
 import {
   ArrowCounterClockwise,
   ArrowRight,
+  ArrowSquareOut,
   Books,
   CheckCircle,
   CloudCheck,
@@ -36,6 +37,7 @@ import {
   groupDeckSection,
   kindLabel,
   levelLabel,
+  officialCardUrl,
   sortCards,
   type CardSortKey,
 } from '../domain/presentation.ts'
@@ -230,6 +232,10 @@ function CardPreview({
         {card.archetype && <div><dt>Archetype</dt><dd>{card.archetype}</dd></div>}
         <div><dt>Card ID</dt><dd className="tabular">{card.id}</dd></div>
       </dl>
+      <a className="button button-quiet card-official-link" href={officialCardUrl(card)} target="_blank" rel="noopener noreferrer">
+        View official card <ArrowSquareOut aria-hidden="true" size={16} weight="bold" />
+        <span className="sr-only">(opens YGOPRODeck in a new tab)</span>
+      </a>
       {card.description && (
         <div className="card-lore" tabIndex={0} role="region" aria-label={`${card.name} card text`}>
           {card.description}

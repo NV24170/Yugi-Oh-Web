@@ -122,6 +122,7 @@
   --container-wide: 1520px;
   --topbar-height: 64px;
   --bottom-nav-height: 64px;
+  --card-ratio: 59 / 86;
 
   font-family: var(--font-body);
   font-size: 100%;
