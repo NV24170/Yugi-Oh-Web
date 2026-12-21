@@ -5,6 +5,7 @@ import type { Deck } from './decks.ts'
 import type { MatchRecord } from './matches.ts'
 import {
   attributeKey,
+  officialCardUrl,
   cardKind,
   countActiveFilters,
   formatRelativeTime,
@@ -112,4 +113,8 @@ test('sortCards sorts a copy, keeps ties in order and puts missing stats last', 
   assert.deepEqual(sortCards(cards, 'name-desc').map((item) => item.id), [3, 4, 1, 2])
   assert.deepEqual(sortCards(cards, 'database').map((item) => item.id), [1, 2, 3, 4])
   assert.deepEqual(cards.map((item) => item.id), [1, 2, 3, 4])
+})
+
+test('the official card link opens the card page on YGOPRODeck by passcode', () => {
+  assert.equal(officialCardUrl({ id: 46986414 }), 'https://ygoprodeck.com/card/?search=46986414')
 })
