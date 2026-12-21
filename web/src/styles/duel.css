@@ -469,18 +469,19 @@
   border-radius: inherit;
 }
 
-/* A Set monster lies sideways: the zone box is 0.728 times as tall as it is wide, so the
-   portrait card back is sized to the box's swapped dimensions and turned a quarter. */
+/* A Set monster lies sideways: the portrait card back takes the box's swapped dimensions
+   (container units, so it follows the zone's ratio) and is turned a quarter. */
 .field-card.face-down.position-set {
   display: block;
+  container-type: size;
 }
 
 .field-card.position-set .card-back-art {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 72.8%;
-  height: 137.4%;
+  width: 100cqh;
+  height: 100cqw;
   border-radius: 0;
   transform: translate(-50%, -50%) rotate(90deg);
 }
@@ -1415,7 +1416,7 @@
   }
 
   .field-card .duel-card-top,
-  .field-card .card-emblem {
+  .field-card:not(.position-defense, .position-set) .card-emblem {
     display: none;
   }
 
