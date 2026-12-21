@@ -53,6 +53,11 @@ export function attributeKey(card: Pick<CardDefinition, 'attribute'>): string | 
   return card.attribute?.toLowerCase()
 }
 
+/** The card's own page on YGOPRODeck, where its official picture is shown (passcode URL checked 2026-12-21). */
+export function officialCardUrl(card: Pick<CardDefinition, 'id'>): string {
+  return `https://ygoprodeck.com/card/?search=${card.id}`
+}
+
 const KIND_LABEL: Record<CardKind, string> = {
   monster: 'Normal Monster',
   effect: 'Effect Monster',

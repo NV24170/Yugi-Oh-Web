@@ -47,7 +47,7 @@ import {
   type Icon,
 } from '@phosphor-icons/react'
 import { createElement, useMemo } from 'react'
-import { cardArt } from '../domain/card-art.ts'
+import { cardArt, type CardArtSpec } from '../domain/card-art.ts'
 import type { CardDefinition } from '../domain/cards.ts'
 import { attributeKey, cardKind, levelLabel, type CardKind } from '../domain/presentation.ts'
 
@@ -105,9 +105,8 @@ const ATTRIBUTE_ICONS = new Map<string, Icon>([
   ['DIVINE', StarFour],
 ])
 
-/** The card's own generated sigil, tinted by its attribute. */
-function CardArt({ id }: { id: number }) {
-  const art = useMemo(() => cardArt(id), [id])
+/** The card's own generated picture, tinted by its attribute. */
+function CardArt({ art }: { art: CardArtSpec }) {
   return (
     <svg
       className="card-art"
@@ -134,17 +133,24 @@ function CardArt({ id }: { id: number }) {
 }
 
 /**
- * The original Aegis card emblem: an attribute-tinted window with an icon for the card's
- * monster type (or Spell/Trap property). Card artwork is not part of the card data, so this
- * deliberately stands in for it.
+ * The original Aegis card picture: a generated scene with a large figure for the card's monster
+ * type (or Spell/Trap property), framed by its level. Card artwork is not part of the card data,
+ * so this deliberately stands in for it. The figure and frame scale with the window.
  */
-export function CardEmblem({ card, size = 36 }: { card: CardDefinition; size?: number }) {
+export function CardEmblem({ card }: { card: CardDefinition }) {
   const kind = cardKind(card)
   const glyph = RACE_ICONS.get(card.race ?? '') ?? KIND_ICONS[kind]
+  const art = useMemo(() => cardArt(card), [card])
   return (
-    <span className={`card-emblem kind-${kind}`} data-attribute={attributeKey(card)} aria-hidden="true">
-      <CardArt id={card.id} />
-      {createElement(glyph, { size, weight: 'duotone' })}
+    <span
+      className={`card-emblem kind-${kind}`}
+      data-attribute={attributeKey(card)}
+      data-scene={art.scene}
+      data-border={art.border}
+      aria-hidden="true"
+    >
+      <CardArt art={art} />
+      {createElement(glyph, { className: 'card-figure', size: '56%', weight: 'duotone' })}
     </span>
   )
 }
@@ -153,7 +159,7 @@ export function CardEmblem({ card, size = 36 }: { card: CardDefinition; size?: n
 export function CardThumb({ card }: { card: CardDefinition }) {
   return (
     <span className={`card-thumb kind-${cardKind(card)}`} aria-hidden="true">
-      <CardEmblem card={card} size={18} />
+      <CardEmblem card={card} />
     </span>
   )
 }
@@ -174,23 +180,25 @@ export function CardFace({ card, headingId }: { card: CardDefinition; headingId:
           </span>
         )}
       </div>
-      {level && (
-        <p className="card-face-level">
-          {stars > 0 && (
-            <span className="card-face-stars" aria-hidden="true">
-              {Array.from({ length: stars }, (_, index) => <Star key={index} size={13} weight="fill" />)}
-            </span>
-          )}
-          <span>{level}</span>
-        </p>
-      )}
       <div className="card-face-art">
-        <CardEmblem card={card} size={72} />
+        <CardEmblem card={card} />
         <span className="card-face-art-note">
-          <ImageBroken aria-hidden="true" size={14} /> Generated pattern · no official art
+          <ImageBroken aria-hidden="true" size={12} /> Generated art
         </span>
       </div>
-      <p className="card-face-type">{card.race ? `${card.type} · ${card.race}` : card.type}</p>
+      <div className="card-face-type">
+        <p>{card.race ? `${card.type} · ${card.race}` : card.type}</p>
+        {level && (
+          <p className="card-face-level">
+            {stars > 0 && (
+              <span className="card-face-stars" aria-hidden="true">
+                {Array.from({ length: stars }, (_, index) => <Star key={index} size={11} weight="fill" />)}
+              </span>
+            )}
+            <span>{level}</span>
+          </p>
+        )}
+      </div>
       {card.attack !== undefined && (
         <p className="card-face-stats tabular">
           <span>ATK <b>{card.attack}</b></span>

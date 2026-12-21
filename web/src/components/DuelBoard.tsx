@@ -135,7 +135,7 @@ function DuelCardFace({ definition }: { definition: CardDefinition }) {
         </span>
         {definition.attribute && <span className="duel-card-attribute">{definition.attribute}</span>}
       </span>
-      <CardEmblem card={definition} size={24} />
+      <CardEmblem card={definition} />
       <strong className="duel-card-name">{definition.name}</strong>
       <span className="card-stats duel-card-stats">
         <span><small>ATK</small>{definition.attack ?? 0}</span>
@@ -295,7 +295,7 @@ function Piles({ deckCount, graveyard, label }: { deckCount: number; graveyard: 
         <span className="pile-label">Deck<span className="sr-only">: {plural(deckCount, 'card')}</span></span>
       </div>
       <div className={`pile pile-graveyard ${top ? 'has-cards' : ''}`} title={top ? `Last sent: ${top.definition.name}` : undefined}>
-        {top && <CardEmblem card={top.definition} size={18} />}
+        {top && <CardEmblem card={top.definition} />}
         <span className="pile-count tabular">{graveyard.length}</span>
         <span className="pile-label">
           GY
@@ -413,7 +413,7 @@ function PhaseTracker({ phase }: { phase: DuelPhase }) {
 function CardInspector({ definition, caption }: { definition: CardDefinition; caption: string }) {
   return (
     <div className={`card-inspector kind-${cardKind(definition)}`}>
-      <CardEmblem card={definition} size={30} />
+      <CardEmblem card={definition} />
       <div className="inspector-body">
         <p className="eyebrow">{caption}</p>
         <strong>{definition.name}</strong>

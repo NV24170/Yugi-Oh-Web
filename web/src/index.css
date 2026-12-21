@@ -122,6 +122,7 @@
   --container-wide: 1520px;
   --topbar-height: 64px;
   --bottom-nav-height: 64px;
+  --card-ratio: 59 / 86;
 
   font-family: var(--font-body);
   font-size: 100%;
@@ -152,9 +153,9 @@ body {
   min-height: 100dvh;
   margin: 0;
   background:
-    radial-gradient(ellipse 60% 45% at 8% -10%, color-mix(in srgb, var(--color-purple) 38%, transparent), transparent 70%),
-    radial-gradient(ellipse 55% 45% at 100% 110%, color-mix(in srgb, var(--color-midnight) 70%, transparent), transparent 70%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%23d6ad58' stroke-opacity='0.045'%3E%3Cpath d='M36 4 68 36 36 68 4 36Z'/%3E%3Ccircle cx='36' cy='36' r='9'/%3E%3Cpath d='M0 0h72v72H0z'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(ellipse 60% 45% at 8% -10%, color-mix(in srgb, var(--color-purple) 22%, transparent), transparent 70%),
+    radial-gradient(ellipse 55% 45% at 100% 110%, color-mix(in srgb, var(--color-midnight) 45%, transparent), transparent 70%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%23d6ad58' stroke-opacity='0.025'%3E%3Cpath d='M36 4 68 36 36 68 4 36Z'/%3E%3Ccircle cx='36' cy='36' r='9'/%3E%3Cpath d='M0 0h72v72H0z'/%3E%3C/g%3E%3C/svg%3E"),
     var(--color-background);
   background-attachment: fixed;
 }
