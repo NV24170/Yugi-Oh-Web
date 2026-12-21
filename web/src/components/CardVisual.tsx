@@ -106,8 +106,8 @@ const ATTRIBUTE_ICONS = new Map<string, Icon>([
 ])
 
 /** The card's own generated sigil, tinted by its attribute. */
-function CardArt({ id }: { id: number }) {
-  const art = useMemo(() => cardArt(id), [id])
+function CardArt({ card }: { card: CardDefinition }) {
+  const art = useMemo(() => cardArt(card), [card])
   return (
     <svg
       className="card-art"
@@ -143,7 +143,7 @@ export function CardEmblem({ card, size = 36 }: { card: CardDefinition; size?: n
   const glyph = RACE_ICONS.get(card.race ?? '') ?? KIND_ICONS[kind]
   return (
     <span className={`card-emblem kind-${kind}`} data-attribute={attributeKey(card)} aria-hidden="true">
-      <CardArt id={card.id} />
+      <CardArt card={card} />
       {createElement(glyph, { size, weight: 'duotone' })}
     </span>
   )
